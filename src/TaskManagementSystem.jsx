@@ -47,7 +47,11 @@ import {
   ClipboardCheck,
   FileText,
   ShieldAlert,
-  ShieldCheck
+  ShieldCheck,
+  Bot,
+  Send,
+  Settings2,
+  Wand2
 } from 'lucide-react';
 
 // --- CONSTANTS & METADATA ---
@@ -720,6 +724,23 @@ export default function App() {
     }
   });
 
+  // AIRA AI Assistant State (Gemini / Groq / OpenAI)
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [aiProvider, setAiProvider] = useState(() => localStorage.getItem('ousl_fin_ai_provider') || 'gemini');
+  const [aiApiKey, setAiApiKey] = useState(() => localStorage.getItem('ousl_fin_ai_key') || '');
+  const [aiInput, setAiInput] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiMessages, setAiMessages] = useState([
+    {
+      id: 'welcome-aira',
+      role: 'assistant',
+      text: 'Vanakkam bro! I am AIRA, your personal OUSL SE, Finance Work & Weekend IT Class co-pilot. Ask me about your exam eligibility, weak subjects, parent WhatsApp messages, or tell me to add new tasks!',
+      actions: [],
+    },
+  ]);
+  const aiChatEndRef = useRef(null);
+
   // Persistent state loader
   const loadState = (key, fallback) => {
     try {
@@ -805,6 +826,12 @@ export default function App() {
   useEffect(() => localStorage.setItem('ousl_fin_quarterly_v2', JSON.stringify(quarterlyTasks)), [quarterlyTasks]);
   useEffect(() => localStorage.setItem('ousl_fin_semi_v2', JSON.stringify(semiAnnualTasks)), [semiAnnualTasks]);
   useEffect(() => localStorage.setItem('ousl_fin_annual_v2', JSON.stringify(annuallyTasks)), [annuallyTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_ai_provider', aiProvider), [aiProvider]);
+  useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
+
+  useEffect(() => {
+    aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [aiMessages, aiDrawerOpen]);
 
   // --- FIREBASE FIRESTORE REAL-TIME SYNC ---
   const pushLocalStateToFirestore = async (dbInstance, room, silent = true) => {
@@ -828,6 +855,7 @@ export default function App() {
           quarterlyTasks,
           semiAnnualTasks,
           annuallyTasks,
+          aiConfig: { provider: aiProvider, apiKey: aiApiKey },
         },
         { merge: true }
       );
@@ -874,6 +902,10 @@ export default function App() {
             if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
             if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
             if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+            if (data.aiConfig && typeof data.aiConfig === 'object') {
+              if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
+              if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
+            }
             setSyncStatus('synced');
             setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
             setTimeout(() => {
@@ -918,6 +950,8 @@ export default function App() {
     quarterlyTasks,
     semiAnnualTasks,
     annuallyTasks,
+    aiProvider,
+    aiApiKey,
   ]);
 
   const handleSaveCloudConfig = (e) => {
@@ -1014,6 +1048,210 @@ export default function App() {
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 3000);
+  };
+
+  // --- AIRA AI ASSISTANT HANDLERS ---
+  const buildLiveAppContext = () => {
+    const academicSummary = subjects.map((s) => {
+      const calc = calculateOuslEligibility(s);
+      return {
+        sem: s.semester,
+        code: s.code,
+        name: s.name,
+        examDate: s.examDate,
+        labScore: calc.labScore,
+        labGatePassed: calc.labGatePassed,
+        totalX: calc.totalX,
+        eligible: calc.isOverallEligible,
+        strengthPct: calc.strengthPct,
+        strengthLabel: calc.strengthLabel,
+      };
+    });
+
+    const pendingWork = workTasks
+      .filter((w) => w.status !== 'Completed')
+      .map((w) => ({
+        title: w.title,
+        category: w.category,
+        client: w.clientOrRef,
+        priority: w.priority,
+        due: w.dueDate,
+        status: w.status,
+      }));
+
+    const itSummary = {
+      students: itStudents.map((st) => ({
+        name: st.name,
+        grade: st.grade,
+        batch: st.batch,
+        parentPhone: st.parentPhone,
+        satPresent: st.attendanceSat,
+        sunPresent: st.attendanceSun,
+        examScore: st.examScore,
+        taskStatus: st.taskStatus,
+      })),
+      openComplaints: itComplaints.filter((c) => c.status === 'Open'),
+    };
+
+    const todayTodos = weeklyTodo[FULL_DAYS[new Date().getDay()]] || [];
+
+    return JSON.stringify({
+      today: FULL_DAYS[new Date().getDay()],
+      ouslSubjects: academicSummary,
+      pendingFinanceWork: pendingWork,
+      weekendItClass: itSummary,
+      todayWeeklyTodos: todayTodos,
+    });
+  };
+
+  const handleExecuteAiAction = (action) => {
+    if (!action || !action.title) return;
+    if (action.type === 'work') {
+      const newWork = {
+        id: `wk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: action.title,
+        category: WORK_CATEGORIES.includes(action.category) ? action.category : 'Call Follow-up',
+        clientOrRef: action.client || 'AIRA Scheduled',
+        locationOrContact: 'Muttur Branch',
+        priority: ['Urgent', 'High', 'Normal'].includes(action.priority) ? action.priority : 'High',
+        dueDate: action.dueDate || 'Today',
+        status: 'Pending',
+        notes: 'Added via AIRA AI Assistant',
+      };
+      setWorkTasks((prev) => [newWork, ...prev]);
+      showToast(`Added to Finance CRM: ${action.title}`);
+    } else if (action.type === 'complaint') {
+      const newComp = {
+        id: `itc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        studentName: action.studentName || 'IT Student',
+        grade: action.grade || 'Grade 8',
+        date: new Date().toISOString().slice(0, 10),
+        issue: action.title,
+        actionTaken: 'Logged via AIRA AI Assistant',
+        status: 'Open',
+      };
+      setItComplaints((prev) => [newComp, ...prev]);
+      showToast(`Logged IT Class Complaint: ${action.title}`);
+    } else {
+      const todayDay = FULL_DAYS[new Date().getDay()];
+      setWeeklyTodo((prev) => ({
+        ...prev,
+        [todayDay]: [
+          ...(prev[todayDay] || []),
+          { id: `w-${todayDay}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text: action.title, done: false },
+        ],
+      }));
+      showToast(`Added to ${todayDay} To-Do: ${action.title}`);
+    }
+  };
+
+  const handleSendAiPrompt = async (overridePrompt) => {
+    const promptText = (overridePrompt !== undefined ? overridePrompt : aiInput).trim();
+    if (!promptText || aiLoading) return;
+
+    if (!aiApiKey.trim()) {
+      setAiSettingsOpen(true);
+      showToast('Please enter your Gemini, Groq, or OpenAI API key first!');
+      return;
+    }
+
+    const userMsg = { id: `u-${Date.now()}`, role: 'user', text: promptText, actions: [] };
+    setAiMessages((prev) => [...prev, userMsg]);
+    if (overridePrompt === undefined) setAiInput('');
+    setAiLoading(true);
+
+    const systemInstruction = `You are AIRA, an intelligent, encouraging personal productivity assistant for a 2nd-year OUSL BSc Software Engineering student in Sri Lanka who also works at a finance company (Muttur branch) and teaches part-time weekend IT classes (Grade 6-7: Sat/Sun 6-7 PM, Grade 8-9: Sat/Sun 7-8:30 PM).
+Respond clearly, concisely, and naturally (using friendly English or Tanglish if the user speaks Tanglish).
+Here is the user's LIVE app data right now:
+${buildLiveAppContext()}
+
+IMPORTANT ACTION RULE:
+Whenever the user asks you to add/schedule tasks, follow-ups, study goals, or complaints—OR when you recommend concrete next-step tasks—append a valid JSON block at the very end of your response using this exact format so the UI can render one-click Add buttons:
+\`\`\`json
+{"actions": [{"type": "todo", "title": "Revise EEI4362 Lab 3 & 4", "priority": "High"}, {"type": "work", "title": "Call overdue customer", "category": "Call Follow-up", "priority": "Urgent"}]}
+\`\`\`
+Valid "type" values: "todo" (for study/personal tasks), "work" (for finance branch/customer tasks), "complaint" (for IT student issues). Keep responses well-structured with bullet points.`;
+
+    try {
+      let rawReply = '';
+      if (aiProvider === 'gemini') {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+            aiApiKey.trim()
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [{ role: 'user', parts: [{ text: promptText }] }],
+              generationConfig: { temperature: 0.6 },
+            }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || 'Gemini API request failed');
+        rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+      } else {
+        const endpoint =
+          aiProvider === 'groq'
+            ? 'https://api.groq.com/openai/v1/chat/completions'
+            : 'https://api.openai.com/v1/chat/completions';
+        const model = aiProvider === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${aiApiKey.trim()}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemInstruction },
+              { role: 'user', content: promptText },
+            ],
+            temperature: 0.6,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || `${aiProvider.toUpperCase()} API request failed`);
+        rawReply = data?.choices?.[0]?.message?.content || 'No response generated.';
+      }
+
+      // Extract optional JSON actions block
+      let parsedActions = [];
+      let cleanText = rawReply;
+      const jsonMatch = rawReply.match(/```json\s*([\s\S]*?)```/i);
+      if (jsonMatch) {
+        try {
+          const parsed = JSON.parse(jsonMatch[1].trim());
+          if (Array.isArray(parsed.actions)) {
+            parsedActions = parsed.actions;
+          }
+          cleanText = rawReply.replace(jsonMatch[0], '').trim();
+        } catch {
+          // Keep text if JSON block wasn't strictly valid
+        }
+      }
+
+      setAiMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: 'assistant', text: cleanText, actions: parsedActions },
+      ]);
+    } catch (err) {
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          text: `⚠️ AI Connection Error: ${err.message}. Check your API key in AIRA Settings (⚙️).`,
+          actions: [],
+        },
+      ]);
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   // --- COMPUTED METRICS ---
@@ -3649,6 +3887,240 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* =====================================================================
+          FLOATING AIRA AI ASSISTANT BUTTON & SLIDE-OVER DRAWER
+         ===================================================================== */}
+      <button
+        onClick={() => setAiDrawerOpen(true)}
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-indigo-600/30 hover:scale-105 active:scale-95 transition-all"
+        title="Open AIRA Personal AI Assistant"
+      >
+        <Bot className="w-5 h-5 text-amber-300" />
+        <span>Ask AIRA</span>
+        <span className="px-1.5 py-0.5 text-[10px] rounded-md bg-white/20 uppercase tracking-wider">AI</span>
+      </button>
+
+      {aiDrawerOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
+          <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
+            {/* Drawer Header */}
+            <div className="p-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center">
+                  <Bot className="w-5 h-5 text-amber-300" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold flex items-center gap-1.5">
+                    AIRA Co-Pilot
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 uppercase">
+                      {aiProvider}
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-indigo-200">
+                    Live OUSL • Finance CRM • IT Class Context
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setAiSettingsOpen((prev) => !prev)}
+                  className={`p-2 rounded-xl border transition ${
+                    aiSettingsOpen || !aiApiKey
+                      ? 'bg-amber-400 text-slate-900 border-amber-300'
+                      : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                  }`}
+                  title="Configure AI Provider & API Key"
+                >
+                  <Settings2 className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setAiDrawerOpen(false)}
+                  className="p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Collapsible API Key Settings Panel */}
+            {(aiSettingsOpen || !aiApiKey) && (
+              <div className="p-4 bg-indigo-50/90 border-b border-indigo-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-indigo-950">AI Engine & API Key Setup</span>
+                  {aiApiKey && (
+                    <button
+                      onClick={() => setAiSettingsOpen(false)}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      Hide
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'gemini', label: 'Gemini 2.5' },
+                    { id: 'groq', label: 'Groq Llama' },
+                    { id: 'openai', label: 'ChatGPT' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setAiProvider(p.id)}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-bold border transition ${
+                        aiProvider === p.id
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={aiApiKey}
+                    onChange={(e) => setAiApiKey(e.target.value)}
+                    placeholder={
+                      aiProvider === 'gemini'
+                        ? 'Paste Gemini API Key (AIza...)'
+                        : aiProvider === 'groq'
+                        ? 'Paste Groq API Key (gsk_...)'
+                        : 'Paste OpenAI API Key (sk-...)'
+                    }
+                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-indigo-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiSettingsOpen(false);
+                      showToast(`${aiProvider.toUpperCase()} API Key saved & synced!`);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700"
+                  >
+                    Save
+                  </button>
+                </div>
+                <p className="text-[11px] text-indigo-800/80">
+                  Tip: Key saves locally and syncs automatically to your Redmi 13 when Firebase Cloud Sync is active.
+                </p>
+              </div>
+            )}
+
+            {/* Quick Smart Prompt Chips */}
+            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 flex gap-1.5 overflow-x-auto no-scrollbar">
+              {[
+                {
+                  label: 'OUSL Eligibility Check',
+                  prompt: 'Check all my OUSL subjects, tell me which ones fail the Lab >= 40 gate or have weak strength, and suggest study tasks.',
+                },
+                {
+                  label: "Today's Action Plan",
+                  prompt: 'Give me a prioritized action plan for today balancing my Finance work follow-ups, OUSL study, and weekend IT class prep.',
+                },
+                {
+                  label: 'Parent WhatsApp Msg',
+                  prompt: 'Check which students were absent on Saturday or Sunday in my IT class and draft a polite WhatsApp message to send their parents.',
+                },
+                {
+                  label: 'Finance CRM Summary',
+                  prompt: 'Summarize my pending Finance branch work, customer visits, and urgent follow-ups.',
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  onClick={() => handleSendAiPrompt(chip.prompt)}
+                  disabled={aiLoading}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50 text-[11px] font-bold text-slate-700 transition"
+                >
+                  <Wand2 className="w-3 h-3 text-indigo-600" />
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Chat Messages Feed */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
+              {aiMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap shadow-2xs ${
+                      msg.role === 'user'
+                        ? 'bg-indigo-600 text-white rounded-br-xs'
+                        : 'bg-white border border-slate-200/90 text-slate-800 rounded-bl-xs'
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+
+                  {/* One-click Action Buttons extracted from AI response */}
+                  {msg.actions && msg.actions.length > 0 && (
+                    <div className="mt-2 space-y-1.5 w-full max-w-[88%]">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 block">
+                        Suggested One-Click Actions:
+                      </span>
+                      {msg.actions.map((act, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => handleExecuteAiAction(act)}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-left transition"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-extrabold uppercase text-indigo-700 block">
+                              + Add to {act.type === 'work' ? 'Finance CRM' : act.type === 'complaint' ? 'IT Complaints' : 'Today To-Do'}
+                            </span>
+                            <span className="text-xs font-bold text-slate-800 truncate block">{act.title}</span>
+                          </div>
+                          <Plus className="w-4 h-4 text-indigo-600 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {aiLoading && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-indigo-600 bg-white border border-indigo-100 px-3.5 py-2.5 rounded-2xl w-fit">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  AIRA is analyzing your tasks & marks...
+                </div>
+              )}
+              <div ref={aiChatEndRef} />
+            </div>
+
+            {/* Bottom Prompt Input */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendAiPrompt();
+              }}
+              className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={aiInput}
+                onChange={(e) => setAiInput(e.target.value)}
+                placeholder="Ask AIRA or say 'Add CAT 2 study task'..."
+                className="flex-1 px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                disabled={aiLoading || !aiInput.trim()}
+                className="p-2.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
