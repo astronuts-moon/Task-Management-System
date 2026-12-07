@@ -1,43 +1,138 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
-import { initializeApp, getApps, getApp } from "firebase/app";
-import {
-  getFirestore,
-  doc,
-  setDoc,
-  getDoc,
-  onSnapshot,
-  serverTimestamp,
-} from "firebase/firestore";
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getFirestore, doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
 import {
   CheckCircle2,
   Circle,
   Plus,
   Trash2,
-  GraduationCap,
-  Landmark,
-  Laptop,
-  Calendar,
-  TrendingUp,
-  AlertTriangle,
+  LayoutDashboard,
+  Sun,
   BookOpen,
-  Users,
-  FileText,
-  Sparkles,
+  CalendarDays,
+  RotateCcw,
+  Download,
+  Upload,
   Cloud,
-  RefreshCw,
-  Check,
+  CloudOff,
   Copy,
-  MessageSquare,
-  Send,
-  Settings,
+  ArrowUpFromLine,
+  ArrowDownToLine,
+  KeyRound,
+  Sparkles,
+  Award,
+  Clock,
+  Filter,
+  Flame,
+  CheckSquare,
+  Square,
+  Target,
+  TrendingUp,
+  Briefcase,
+  PhoneCall,
+  MapPin,
+  Users,
+  FileSpreadsheet,
+  SlidersHorizontal,
+  AlertTriangle,
+  Calendar,
+  GraduationCap,
   X,
+  Check,
+  RefreshCw,
+  Building2,
+  Calculator,
+  UsersRound,
+  MessageSquareWarning,
+  ClipboardCheck,
+  FileText,
+  ShieldAlert,
+  ShieldCheck,
   Bot,
-  User,
-  Bell,
-} from "lucide-react";
+  Send,
+  Settings2,
+  Wand2
+} from 'lucide-react';
 
-const VAPID_PUBLIC_KEY =
-  "BN-S50qETfogxmJR3B7jlvkfki3s8ipAQ1Uk5dhAiVR5IByVelGb7jkibpvi7YNqhkctiNELzvbLL-IiJHp_tpo";
+// --- CONSTANTS & METADATA ---
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS_SHORT = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+const MONTHS_FULL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const VAPID_PUBLIC_KEY = "BN-S50qETfogxmJR3B7jlvkfki3s8ipAQ1Uk5dhAiVR5IByVelGb7jkibpvi7YNqhkctiNELzvbLL-IiJHp_tpo";
+const [pushSubscriptions, setPushSubscriptions] = useState([]);
+const [pushStatus, setPushStatus] = useState("idle");
+
+const enableLockScreenPush = async () => {
+  try {
+    setPushStatus("loading");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      alert("Push notifications are not supported on this browser.");
+      setPushStatus("error");
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      alert("Please allow Notifications in browser/phone settings!");
+      setPushStatus("denied");
+      return;
+    }
+
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+    }
+
+    const subJson = subscription.toJSON();
+    setPushSubscriptions((prev) => {
+      const exists = prev.some((s) => s.endpoint === subJson.endpoint);
+      return exists ? prev : [...prev, subJson];
+    });
+
+    setPushStatus("subscribed");
+    alert("✅ Lock-Screen Push Enabled! Redmi 13 synced.");
+  } catch (err) {
+    console.error("Push subscribe error:", err);
+    setPushStatus("error");
+    alert("Push setup error: " + err.message);
+  }
+};
+
+const sendTestLockScreenPush = async () => {
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      alert("First click 'Enable Lock-Screen Push' button!");
+      return;
+    }
+    const res = await fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: subscription.toJSON(),
+        title: "🔔 AIRA OS Lock-Screen Alert",
+        body: "Super Aravinth! Unnoda Redmi 13 lock-screen notifications 100% live-la work aagudhu!",
+      }),
+    });
+    if (res.ok) {
+      alert("🚀 Test Push Sent! Phone screen lock panni check pannunga!");
+    } else {
+      const errData = await res.json();
+      alert("Push Error: " + (errData.error || "Check Vercel Env Variables"));
+    }
+  } catch (err) {
+    alert("Network Error: " + err.message);
+  }
+};
 
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -46,1433 +141,2849 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)));
 }
 
-// --- FIREBASE SETUP ---
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "",
+const ALL_ACADEMIC_COMPONENTS = [
+  { key: 'lecture', label: 'Lecture Class', short: 'Lectures', mandatory: false },
+  { key: 'lab1', label: 'Lab 1', short: 'Lab 1', mandatory: false },
+  { key: 'lab2', label: 'Lab 2', short: 'Lab 2', mandatory: false },
+  { key: 'lab3', label: 'Lab 3', short: 'Lab 3', mandatory: false },
+  { key: 'lab4', label: 'Lab 4', short: 'Lab 4', mandatory: false },
+  { key: 'cat1', label: 'CAT 1', short: 'CAT 1', mandatory: false },
+  { key: 'cat2', label: 'CAT 2', short: 'CAT 2', mandatory: false },
+  { key: 'assessment', label: 'Assessment (TMA)', short: 'TMA / Assess', mandatory: false },
+  { key: 'miniProject', label: 'Mini Project', short: 'Mini Proj', mandatory: false },
+  { key: 'onlineQuiz', label: 'Online Quiz', short: 'Quiz', mandatory: false },
+  { key: 'mockTest', label: 'Mock Test', short: 'Mock Test', mandatory: false },
+  { key: 'finalExam', label: 'Final Exam', short: 'FINAL EXAM', mandatory: true },
+];
+
+const STATUS_CYCLE = ['Pending', 'In Progress', 'Done'];
+
+const STATUS_BADGE_STYLES = {
+  Done: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  'In Progress': 'bg-amber-100 text-amber-800 border-amber-300',
+  Pending: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200/70',
 };
 
-const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey && firebaseConfig.projectId
-);
+const WORK_CATEGORIES = ['Work Meeting', 'Customer Visit', 'Call Follow-up', 'Branch/System Update'];
 
-let db = null;
-if (isFirebaseConfigured) {
-  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-  db = getFirestore(app);
-}
-
-const DEFAULT_ROOM_ID = "ousl-finance-personal-os";
-const STORAGE_PREFIX = "ousl_finance_os_v2_";
-const AI_PREFS_KEY = "aira_assistant_prefs_v1";
-
-// --- OUSL YEAR 2 DATA ---
-const INITIAL_OUSL_DATA = {
-  sem1: [
-    {
-      code: "EEI4346",
-      name: "Introduction to Object Oriented Programming",
-      credits: 3,
-      labRequired: true,
-      labMark: 78,
-      catMark: 68,
-      oqMark: 82,
-      mpMark: 75,
-    },
-    {
-      code: "EEI4361",
-      name: "User Interface Design",
-      credits: 3,
-      labRequired: false,
-      labMark: 100,
-      catMark: 74,
-      oqMark: 80,
-      mpMark: 79,
-    },
-    {
-      code: "EEX4465",
-      name: "Data Structures and Algorithms",
-      credits: 4,
-      labRequired: true,
-      labMark: 62,
-      catMark: 58,
-      oqMark: 70,
-      mpMark: 64,
-    },
-    {
-      code: "EEX3467",
-      name: "Software Engineering Concepts",
-      credits: 4,
-      labRequired: false,
-      labMark: 100,
-      catMark: 72,
-      oqMark: 76,
-      mpMark: 70,
-    },
-  ],
-  sem2: [
-    {
-      code: "EEI5486",
-      name: "Advanced Database Systems",
-      credits: 4,
-      labRequired: true,
-      labMark: 36,
-      catMark: 54,
-      oqMark: 65,
-      mpMark: 52,
-    },
-    {
-      code: "EEX5563",
-      name: "Software Architecture & Design",
-      credits: 5,
-      labRequired: true,
-      labMark: 84,
-      catMark: 71,
-      oqMark: 78,
-      mpMark: 81,
-    },
-    {
-      code: "EEX4564",
-      name: "Computer Networks & Security",
-      credits: 5,
-      labRequired: true,
-      labMark: 45,
-      catMark: 60,
-      oqMark: 68,
-      mpMark: 59,
-    },
-  ],
+const WORK_CATEGORY_STYLES = {
+  'Work Meeting': { badge: 'bg-indigo-100 text-indigo-700 border-indigo-200', color: '#4f46e5' },
+  'Customer Visit': { badge: 'bg-emerald-100 text-emerald-700 border-emerald-200', color: '#10b981' },
+  'Call Follow-up': { badge: 'bg-amber-100 text-amber-800 border-amber-200', color: '#f59e0b' },
+  'Branch/System Update': { badge: 'bg-sky-100 text-sky-700 border-sky-200', color: '#0284c7' },
 };
 
-// --- INITIAL TASKS ---
-const INITIAL_TODOS = [
+const WORK_STATUS_STYLES = {
+  Completed: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  'In Progress': 'bg-amber-100 text-amber-800 border-amber-200',
+  Pending: 'bg-rose-100 text-rose-700 border-rose-200',
+  Rescheduled: 'bg-purple-100 text-purple-700 border-purple-200',
+};
+
+const PRIORITY_STYLES = {
+  Urgent: 'bg-rose-600 text-white',
+  High: 'bg-amber-500 text-white',
+  Normal: 'bg-slate-200 text-slate-700',
+};
+
+// --- INITIAL DATA (2ND YEAR OUSL BSc SE + FINANCE COMPANY WORK) ---
+
+const INITIAL_SUBJECTS = [
+  // SEMESTER 1
   {
-    id: "t1",
-    title: "Complete EEI5486 Lab Sheet 03 (SQL Indexing & Transactions)",
-    category: "OUSL",
-    priority: "High",
-    dueDate: "2026-12-08",
-    completed: false,
+    id: 'sem1-se',
+    semester: 1,
+    code: 'EEI4361',
+    name: 'Software Engineering Concepts',
+    examDate: '2026-07-18',
+    enabledComponents: ['lecture', 'lab1', 'lab2', 'cat1', 'cat2', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 72, cat2: 68, catCount: 2,
+      oq1: 80, oq2: 75, oqCount: 2,
+      mpMark: 78,
+      lab1: 65, lab2: 70, lab3: 0, lab4: 0, labCount: 2,
+    },
+    statuses: {
+      lecture: 'Done',
+      lab1: 'Done',
+      lab2: 'In Progress',
+      cat1: 'Done',
+      cat2: 'Pending',
+      assessment: 'In Progress',
+      miniProject: 'In Progress',
+      onlineQuiz: 'Done',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
   },
   {
-    id: "t2",
-    title: "Morning Branch Meeting & Daily Target Review (Muttur Branch)",
-    category: "Finance",
-    priority: "High",
-    dueDate: "2026-12-07",
-    completed: false,
+    id: 'sem1-dsa',
+    semester: 1,
+    code: 'EEI4362',
+    name: 'Data Structures & Algorithms',
+    examDate: '2026-07-22',
+    enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'lab4', 'cat1', 'cat2', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 58, cat2: 62, catCount: 2,
+      oq1: 70, oq2: 65, oqCount: 2,
+      mpMark: 0,
+      lab1: 35, lab2: 38, lab3: 32, lab4: 30, labCount: 4,
+    },
+    statuses: {
+      lecture: 'Done',
+      lab1: 'Done',
+      lab2: 'Done',
+      lab3: 'In Progress',
+      lab4: 'Pending',
+      cat1: 'Done',
+      cat2: 'Pending',
+      assessment: 'Done',
+      onlineQuiz: 'Done',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
   },
   {
-    id: "t3",
-    title: "Follow up on overdue weekend recovery & loan accounts",
-    category: "Finance",
-    priority: "High",
-    dueDate: "2026-12-07",
-    completed: false,
+    id: 'sem1-math',
+    semester: 1,
+    code: 'MHZ4256',
+    name: 'Mathematics for Computing',
+    examDate: '2026-07-26',
+    enabledComponents: ['lecture', 'cat1', 'cat2', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 64, cat2: 70, catCount: 2,
+      oq1: 75, oq2: 80, oqCount: 2,
+      mpMark: 0,
+      lab1: 100, lab2: 100, lab3: 0, lab4: 0, labCount: 2,
+    },
+    statuses: {
+      lecture: 'In Progress',
+      cat1: 'Done',
+      cat2: 'Pending',
+      assessment: 'In Progress',
+      onlineQuiz: 'Done',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
   },
   {
-    id: "t4",
-    title: "Prepare Grade 6 & 7 Scratch / Logic Worksheet for Sat/Sun 6 PM",
-    category: "IT Class",
-    priority: "Medium",
-    dueDate: "2026-12-12",
-    completed: false,
+    id: 'sem1-econ',
+    semester: 1,
+    code: 'AGM4367',
+    name: 'Economics & Marketing for Engineers',
+    examDate: '2026-07-30',
+    enabledComponents: ['lecture', 'cat1', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 82, cat2: 0, catCount: 1,
+      oq1: 85, oq2: 0, oqCount: 1,
+      mpMark: 0,
+      lab1: 100, lab2: 100, lab3: 0, lab4: 0, labCount: 2,
+    },
+    statuses: {
+      lecture: 'Done',
+      cat1: 'Done',
+      assessment: 'Done',
+      onlineQuiz: 'In Progress',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
+  },
+
+  // SEMESTER 2
+  {
+    id: 'sem2-ai',
+    semester: 2,
+    code: 'EEI4366',
+    name: 'Artificial Intelligence & Machine Learning',
+    examDate: '2026-12-19',
+    enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'cat1', 'cat2', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 76, cat2: 81, catCount: 2,
+      oq1: 85, oq2: 90, oqCount: 2,
+      mpMark: 84,
+      lab1: 55, lab2: 60, lab3: 58, lab4: 0, labCount: 3,
+    },
+    statuses: {
+      lecture: 'Done',
+      lab1: 'Done',
+      lab2: 'Done',
+      lab3: 'In Progress',
+      cat1: 'Done',
+      cat2: 'Done',
+      assessment: 'Done',
+      miniProject: 'In Progress',
+      onlineQuiz: 'Done',
+      mockTest: 'In Progress',
+      finalExam: 'Pending',
+    },
   },
   {
-    id: "t5",
-    title: "Update daily CRM & customer interaction log before 5:00 PM",
-    category: "Finance",
-    priority: "Medium",
-    dueDate: "2026-12-07",
-    completed: true,
+    id: 'sem2-dbms',
+    semester: 2,
+    code: 'EEI4363',
+    name: 'Database Management Systems',
+    examDate: '2026-12-22',
+    enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'lab4', 'cat1', 'cat2', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 68, cat2: 74, catCount: 2,
+      oq1: 78, oq2: 80, oqCount: 2,
+      mpMark: 76,
+      lab1: 42, lab2: 45, lab3: 40, lab4: 44, labCount: 4,
+    },
+    statuses: {
+      lecture: 'Done',
+      lab1: 'Done',
+      lab2: 'Done',
+      lab3: 'Done',
+      lab4: 'In Progress',
+      cat1: 'Done',
+      cat2: 'In Progress',
+      assessment: 'Done',
+      miniProject: 'In Progress',
+      onlineQuiz: 'Done',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
+  },
+  {
+    id: 'sem2-web',
+    semester: 2,
+    code: 'EEI4365',
+    name: 'Web Technologies & OOP',
+    examDate: '2026-12-27',
+    enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'cat1', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 62, cat2: 0, catCount: 1,
+      oq1: 72, oq2: 0, oqCount: 1,
+      mpMark: 65,
+      lab1: 30, lab2: 28, lab3: 25, lab4: 0, labCount: 3,
+    },
+    statuses: {
+      lecture: 'Done',
+      lab1: 'Done',
+      lab2: 'In Progress',
+      lab3: 'Pending',
+      cat1: 'Done',
+      assessment: 'In Progress',
+      miniProject: 'In Progress',
+      onlineQuiz: 'Done',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
+  },
+  {
+    id: 'sem2-net',
+    semester: 2,
+    code: 'EEI4364',
+    name: 'Computer Networks & Security',
+    examDate: '2026-12-30',
+    enabledComponents: ['lecture', 'lab1', 'lab2', 'cat1', 'cat2', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 55, cat2: 60, catCount: 2,
+      oq1: 68, oq2: 70, oqCount: 2,
+      mpMark: 0,
+      lab1: 48, lab2: 52, lab3: 0, lab4: 0, labCount: 2,
+    },
+    statuses: {
+      lecture: 'Done',
+      lab1: 'Done',
+      lab2: 'Pending',
+      cat1: 'Done',
+      cat2: 'Pending',
+      assessment: 'Done',
+      onlineQuiz: 'In Progress',
+      mockTest: 'Pending',
+      finalExam: 'Pending',
+    },
   },
 ];
 
-// --- INITIAL WEEKEND IT CLASSES ---
-const INITIAL_IT_CLASSES = {
-  batchA: {
-    id: "batchA",
-    label: "Grade 6 & 7 (Sat–Sun • 6:00 PM – 7:00 PM)",
-    shortLabel: "Grade 6 & 7 • 6–7 PM",
-    students: [
-      {
-        id: "a1",
-        name: "M. S. Thashreef",
-        grade: "Grade 6",
-        attendance: "Present",
-        examMark: 76,
-        taskStatus: "Completed",
-        complaint: "Talkative in class; needs focus during typing practice",
-      },
-      {
-        id: "a2",
-        name: "A. Fathima Nusra",
-        grade: "Grade 6",
-        attendance: "Present",
-        examMark: 88,
-        taskStatus: "Completed",
-        complaint: "",
-      },
-      {
-        id: "a3",
-        name: "K. Pirashanth",
-        grade: "Grade 7",
-        attendance: "Absent",
-        examMark: 64,
-        taskStatus: "Pending",
-        complaint: "Missed last Sunday worksheet; parent reminder needed",
-      },
-      {
-        id: "a4",
-        name: "S. Kavishka",
-        grade: "Grade 7",
-        attendance: "Present",
-        examMark: 82,
-        taskStatus: "Submitted",
-        complaint: "",
-      },
-    ],
-    sessionNotes:
-      "Covered basic computer hardware, input/output devices, and keyboard posture.",
-  },
-  batchB: {
-    id: "batchB",
-    label: "Grade 8 & 9 (Sat–Sun • 7:00 PM – 8:30 PM)",
-    shortLabel: "Grade 8 & 9 • 7–8:30 PM",
-    students: [
-      {
-        id: "b1",
-        name: "M. I. Hamzah",
-        grade: "Grade 9",
-        attendance: "Present",
-        examMark: 58,
-        taskStatus: "Pending",
-        complaint: "Did not submit Python/HTML mini task on time",
-      },
-      {
-        id: "b2",
-        name: "R. Tharshini",
-        grade: "Grade 8",
-        attendance: "Present",
-        examMark: 91,
-        taskStatus: "Completed",
-        complaint: "",
-      },
-      {
-        id: "b3",
-        name: "N. Mohamed Rizwan",
-        grade: "Grade 9",
-        attendance: "Late",
-        examMark: 71,
-        taskStatus: "Submitted",
-        complaint: "Arrived 20 mins late on Saturday evening",
-      },
-      {
-        id: "b4",
-        name: "T. Niroshan",
-        grade: "Grade 8",
-        attendance: "Absent",
-        examMark: 67,
-        taskStatus: "Pending",
-        complaint: "",
-      },
-    ],
-    sessionNotes:
-      "Practiced flowcharts, pseudocode logic, and introductory programming exercises.",
-  },
+// --- PART-TIME IT CLASS INITIAL DATA (SAT & SUN: G6-7 6:00-7:00 PM | G8-9 7:00-8:30 PM) ---
+const INITIAL_IT_STUDENTS = [
+  { id: 'st-1', name: 'A. R. Ahamed', grade: 'Grade 6', batch: 'Batch A (6:00 - 7:00 PM)', parentPhone: '077-3412890', attendanceSat: true, attendanceSun: true, examScore: 84, taskStatus: 'Completed', behaviorNote: 'Active in Scratch & MS Paint practicals' },
+  { id: 'st-2', name: 'K. Fathima Zahra', grade: 'Grade 7', batch: 'Batch A (6:00 - 7:00 PM)', parentPhone: '071-5590231', attendanceSat: true, attendanceSun: false, examScore: 76, taskStatus: 'In Progress', behaviorNote: 'Missed Sunday class due to family event' },
+  { id: 'st-3', name: 'M. S. Thashreef', grade: 'Grade 6', batch: 'Batch A (6:00 - 7:00 PM)', parentPhone: '076-8821340', attendanceSat: true, attendanceSun: true, examScore: 62, taskStatus: 'Pending', behaviorNote: 'Needs extra typing & file management practice' },
+  { id: 'st-4', name: 'R. Nitharsan', grade: 'Grade 8', batch: 'Batch B (7:00 - 8:30 PM)', parentPhone: '077-9910452', attendanceSat: true, attendanceSun: true, examScore: 88, taskStatus: 'Completed', behaviorNote: 'Strong in HTML/CSS & Python basics' },
+  { id: 'st-5', name: 'S. Ayesha Banu', grade: 'Grade 9', batch: 'Batch B (7:00 - 8:30 PM)', parentPhone: '075-4412908', attendanceSat: true, attendanceSun: true, examScore: 91, taskStatus: 'Completed', behaviorNote: 'Top scorer in O/L ICT foundation mock test' },
+  { id: 'st-6', name: 'M. I. Hamzah', grade: 'Grade 9', batch: 'Batch B (7:00 - 8:30 PM)', parentPhone: '071-2239871', attendanceSat: false, attendanceSun: true, examScore: 54, taskStatus: 'Pending', behaviorNote: 'Late homework submission; parent informed' },
+];
+
+const INITIAL_IT_TASKS = [
+  { id: 'itt-1', batch: 'Batch A (6:00 - 7:00 PM)', grade: 'Grade 6 & 7', title: 'MS Word Formatting & Poster Practical Worksheet', dueDate: 'Saturday 6:00 PM', status: 'Pending' },
+  { id: 'itt-2', batch: 'Batch A (6:00 - 7:00 PM)', grade: 'Grade 6 & 7', title: 'Monthly Computer Hardware & OS Quiz (25 Marks)', dueDate: 'Sunday 6:30 PM', status: 'In Progress' },
+  { id: 'itt-3', batch: 'Batch B (7:00 - 8:30 PM)', grade: 'Grade 8 & 9', title: 'HTML Web Page & Flowchart Assignment #04', dueDate: 'Saturday 7:00 PM', status: 'Pending' },
+  { id: 'itt-4', batch: 'Batch B (7:00 - 8:30 PM)', grade: 'Grade 8 & 9', title: 'Term Practical Exam: Python & Number Systems', dueDate: 'Sunday 7:30 PM', status: 'Completed' },
+];
+
+const INITIAL_IT_COMPLAINTS = [
+  { id: 'itc-1', studentName: 'M. I. Hamzah', grade: 'Grade 9', date: '2026-12-06', issue: 'Using phone during Python lab session & incomplete flowchart homework', actionTaken: 'Spoke with parent via call; agreed on weekly progress check', status: 'Open' },
+  { id: 'itc-2', studentName: 'M. S. Thashreef', grade: 'Grade 6', date: '2026-11-30', issue: 'Disturbing adjacent PC student during typing test', actionTaken: 'Changed seating row; improved focus in next class', status: 'Resolved' },
+];
+
+// --- HELPER: OUSL ELIGIBILITY & STRENGTH CALCULATOR ---
+const calculateOuslEligibility = (sub) => {
+  const m = sub.marks || {};
+  const catTotal = (Number(m.cat1) || 0) + (Number(m.cat2) || 0);
+  const catCount = Number(m.catCount) || 0;
+  const catScore = (catTotal * catCount) / 100;
+
+  const oqTotal = (Number(m.oq1) || 0) + (Number(m.oq2) || 0);
+  const oqCount = Number(m.oqCount) || 0;
+  const oqScore = (oqTotal * oqCount) / 100;
+
+  const mpScore = (Number(m.mpMark) || 0) * 0.3;
+
+  const labTotal = (Number(m.lab1) || 0) + (Number(m.lab2) || 0) + (Number(m.lab3) || 0) + (Number(m.lab4) || 0);
+  const labCount = Number(m.labCount) || 0;
+  const labScore = (labTotal * labCount) / 100;
+
+  const labGatePassed = labScore >= 40;
+  const totalX = Number((catScore + oqScore + mpScore + labScore).toFixed(2));
+  const isOverallEligible = labGatePassed && totalX >= 40;
+
+  // Subject Strength Percentage (capped 0-100 based on X + completion)
+  const completedTasks = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
+  const taskPct = sub.enabledComponents.length ? (completedTasks / sub.enabledComponents.length) * 100 : 0;
+  const normalizedX = Math.min(100, Math.max(0, totalX));
+  const strengthPct = Math.round(normalizedX * 0.65 + taskPct * 0.35);
+
+  let strengthLabel = 'Weak — Needs Focus';
+  let strengthColor = 'bg-rose-500';
+  let strengthText = 'text-rose-700';
+  if (strengthPct >= 70 && labGatePassed) {
+    strengthLabel = 'Strong — Exam Ready';
+    strengthColor = 'bg-emerald-500';
+    strengthText = 'text-emerald-700';
+  } else if (strengthPct >= 45 && labGatePassed) {
+    strengthLabel = 'Moderate — Push Further';
+    strengthColor = 'bg-amber-500';
+    strengthText = 'text-amber-700';
+  }
+
+  return {
+    catScore: Number(catScore.toFixed(2)),
+    oqScore: Number(oqScore.toFixed(2)),
+    mpScore: Number(mpScore.toFixed(2)),
+    labScore: Number(labScore.toFixed(2)),
+    labGatePassed,
+    totalX,
+    isOverallEligible,
+    strengthPct,
+    strengthLabel,
+    strengthColor,
+    strengthText,
+  };
 };
 
-// --- INITIAL FINANCE ITEMS ---
-const INITIAL_FINANCE_ITEMS = [
+const INITIAL_WORK_TASKS = [
   {
-    id: "f1",
-    title: "Branch Morning Briefing & Daily Collection Target Check",
-    type: "Daily Routine",
-    amountOrRef: "Muttur Branch",
-    status: "Active",
+    id: 'wk-1',
+    title: 'Branch Morning Briefing & Daily Recovery Target Review',
+    category: 'Work Meeting',
+    clientOrRef: 'Branch Manager & Recovery Team',
+    locationOrContact: 'Muttur Main Branch',
+    priority: 'High',
+    dueDate: 'Today 9:00 AM',
+    status: 'Completed',
+    notes: 'Reviewed weekly micro-finance & leasing collection targets.',
   },
   {
-    id: "f2",
-    title: "Weekend Overdue Recovery Follow-up Calls",
-    type: "Recovery",
-    amountOrRef: "Priority Accounts",
-    status: "Pending",
+    id: 'wk-2',
+    title: 'Field Visit: SME Business Loan Verification & Docs',
+    category: 'Customer Visit',
+    clientOrRef: 'Mr. M. R. Farook (#LN-4821)',
+    locationOrContact: 'Kinniya Road • 077-4521890',
+    priority: 'Urgent',
+    dueDate: 'Today 11:30 AM',
+    status: 'Pending',
+    notes: 'Verify shop inventory, guarantor NIC copies & sign facility agreement.',
   },
   {
-    id: "f3",
-    title: "CRM Daily Log & Client Follow-up Notes (Before 5 PM)",
-    type: "CRM Log",
-    amountOrRef: "Daily Compliance",
-    status: "Completed",
+    id: 'wk-3',
+    title: 'Overdue Installment Reminder & Promise-to-Pay Call',
+    category: 'Call Follow-up',
+    clientOrRef: 'Mrs. S. Kavitha (#LS-1904)',
+    locationOrContact: '071-8834120',
+    priority: 'Urgent',
+    dueDate: 'Today 2:30 PM',
+    status: 'In Progress',
+    notes: 'Customer requested 2-day grace period; confirm payment slip before 4 PM.',
+  },
+  {
+    id: 'wk-4',
+    title: 'Upload Daily Collection Sheet & CRM Field Remarks',
+    category: 'Branch/System Update',
+    clientOrRef: 'Core Finance ERP Portal',
+    locationOrContact: 'Branch System',
+    priority: 'Normal',
+    dueDate: 'Today 4:45 PM',
+    status: 'Pending',
+    notes: 'Update all customer visit outcomes before evening closing.',
   },
 ];
 
-// --- HELPER: OUSL ELIGIBILITY ---
-function evaluateSubject(subj) {
-  const labPass = !subj.labRequired || Number(subj.labMark) >= 40;
-  const caScore = Number(
-    (
-      Number(subj.catMark || 0) * 0.4 +
-      Number(subj.oqMark || 0) * 0.25 +
-      Number(subj.mpMark || 0) * 0.35
-    ).toFixed(1)
+const INITIAL_DAILY_HABITS = [
+  { id: 'dh-1', title: 'Early Wakeup (5:15 AM) & Fajr / Morning Prayer', time: '05:15 AM', checks: [true, true, true, true, true, false, false] },
+  { id: 'dh-2', title: 'Drink 3L Water & Healthy Hydration', time: 'All Day', checks: [true, true, true, false, true, false, false] },
+  { id: 'dh-3', title: 'Morning Exercise / Stretching (25 Mins)', time: '06:00 AM', checks: [true, false, true, true, false, false, false] },
+  { id: 'dh-4', title: 'Finance Branch Work & Field Follow-ups', time: '08:30 AM', checks: [false, true, true, true, true, false, false] },
+  { id: 'dh-5', title: 'OUSL Evening Lecture / Coding & Lab Study (2 Hrs)', time: '08:45 PM', checks: [true, true, false, true, true, false, false] },
+  { id: 'dh-6', title: 'Digital Detox & Sleep Before 11:15 PM', time: '11:15 PM', checks: [true, true, true, false, false, false, false] },
+];
+
+const INITIAL_WEEKLY_TODO = {
+  Sunday: [
+    { id: 'w-sun-1', text: 'Plan OUSL week & sync Moodle deadlines', done: true },
+    { id: 'w-sun-2', text: 'Prepare IT Class worksheets (G6–9)', done: true },
+  ],
+  Monday: [
+    { id: 'w-mon-1', text: 'Submit branch weekly recovery pipeline', done: true },
+    { id: 'w-mon-2', text: 'Complete DSA Lab 3 code & report', done: false },
+  ],
+  Tuesday: [
+    { id: 'w-tue-1', text: 'Customer field visit: 3 pending loan files', done: false },
+    { id: 'w-tue-2', text: 'Revise AI & ML lecture slides', done: false },
+  ],
+  Wednesday: [
+    { id: 'w-wed-1', text: 'Mid-week call follow-up for arrears', done: false },
+    { id: 'w-wed-2', text: 'Attempt OUSL Online Quiz before deadline', done: false },
+  ],
+  Thursday: [
+    { id: 'w-thu-1', text: 'Update DBMS mini project ER diagram', done: false },
+  ],
+  Friday: [
+    { id: 'w-fri-1', text: 'Close weekly finance branch CRM updates', done: false },
+    { id: 'w-fri-2', text: 'Practice past paper for CAT 2', done: false },
+  ],
+  Saturday: [
+    { id: 'w-sat-1', text: 'Conduct Weekend IT Classes (6:00–8:30 PM)', done: false },
+    { id: 'w-sat-2', text: 'Attend OUSL practical lab / day school', done: false },
+  ],
+};
+
+const INITIAL_EVERYDAY_HABITS = [
+  { id: 'ev-1', title: 'Make bed & tidy room', checks: [true, true, true, true, true, false, false] },
+  { id: 'ev-2', title: 'Check OUSL Moodle announcements', checks: [true, true, true, true, true, false, false] },
+  { id: 'ev-3', title: 'Update branch CRM / call sheet', checks: [false, true, true, true, true, false, false] },
+  { id: 'ev-4', title: 'Read 10 pages / tech article', checks: [true, true, false, true, false, false, false] },
+  { id: 'ev-5', title: 'Plan next day top 3 priorities', checks: [true, true, true, true, false, false, false] },
+];
+
+const INITIAL_MONTHLY_TASKS = [
+  { id: 'mo-1', title: 'Monthly salary & expense budget review', checks: [true, true, true, true, true, true, true, true, true, true, true, false] },
+  { id: 'mo-2', title: 'Monthly branch recovery target closure', checks: [true, true, true, true, true, true, true, true, true, true, true, false] },
+  { id: 'mo-3', title: 'Backup study notes & GitHub repos', checks: [true, true, true, true, true, true, true, true, true, true, true, false] },
+  { id: 'mo-4', title: 'Review semester GPA & exam readiness', checks: [true, false, true, false, true, true, true, false, true, false, true, false] },
+];
+
+const INITIAL_QUARTERLY = [
+  { id: 'q-1', title: 'Review personal savings & emergency fund', checks: [true, true, true, false] },
+  { id: 'q-2', title: 'Evaluate work KPI & incentive milestones', checks: [true, true, true, false] },
+  { id: 'q-3', title: 'Upgrade portfolio & resume with projects', checks: [true, false, true, false] },
+  { id: 'q-4', title: 'Health & eye checkup (screen time care)', checks: [true, true, false, false] },
+];
+
+const INITIAL_SEMI_ANNUAL = [
+  { id: 'sa-1', title: 'Semester 1 & 2 Final Exam Readiness Audit', checks: [true, false] },
+  { id: 'sa-2', title: 'Laptop cleanup, OS & dev tools update', checks: [true, true] },
+  { id: 'sa-3', title: '6-Month career & skill roadmap review', checks: [true, false] },
+];
+
+const INITIAL_ANNUALLY = [
+  { id: 'an-1', month: 'J', title: 'Set annual academic & career goals', done: true },
+  { id: 'an-2', month: 'F', title: 'Register OUSL Semester 1 courses', done: true },
+  { id: 'an-3', month: 'M', title: 'Q1 Finance branch performance review', done: true },
+  { id: 'an-4', month: 'A', title: 'Complete Sem 1 CAT 1 & Lab milestones', done: true },
+  { id: 'an-5', month: 'M', title: 'Submit Sem 1 Mini Projects & TMAs', done: true },
+  { id: 'an-6', month: 'J', title: 'Mid-year financial & savings audit', done: true },
+  { id: 'an-7', month: 'J', title: 'Ace Semester 1 Final Examinations', done: true },
+  { id: 'an-8', month: 'A', title: 'Register OUSL Semester 2 courses', done: true },
+  { id: 'an-9', month: 'S', title: 'Build full-stack portfolio project', done: true },
+  { id: 'an-10', month: 'O', title: 'Complete Sem 2 CATs & Lab Tests', done: true },
+  { id: 'an-11', month: 'N', title: 'Mock test sprint for Sem 2 Finals', done: true },
+  { id: 'an-12', month: 'D', title: 'Ace Sem 2 Final Exams & Year Review', done: false },
+];
+
+const DAY_THEME = {
+  Sunday: { headerBg: 'bg-amber-500', border: 'border-amber-200', lightBg: 'bg-amber-50/60', check: 'text-amber-600' },
+  Monday: { headerBg: 'bg-teal-600', border: 'border-teal-200', lightBg: 'bg-teal-50/60', check: 'text-teal-600' },
+  Tuesday: { headerBg: 'bg-indigo-600', border: 'border-indigo-200', lightBg: 'bg-indigo-50/60', check: 'text-indigo-600' },
+  Wednesday: { headerBg: 'bg-yellow-500', border: 'border-yellow-200', lightBg: 'bg-yellow-50/60', check: 'text-yellow-600' },
+  Thursday: { headerBg: 'bg-emerald-600', border: 'border-emerald-200', lightBg: 'bg-emerald-50/60', check: 'text-emerald-600' },
+  Friday: { headerBg: 'bg-sky-600', border: 'border-sky-200', lightBg: 'bg-sky-50/60', check: 'text-sky-600' },
+  Saturday: { headerBg: 'bg-rose-500', border: 'border-rose-200', lightBg: 'bg-rose-50/60', check: 'text-rose-600' },
+};
+
+// --- REUSABLE SVG DONUT CHART COMPONENT ---
+const ProgressDonutChart = ({
+  completed,
+  total,
+  title,
+  subtitle,
+  primaryColor = '#10b981',
+  trackColor = '#e2e8f0',
+  size = 175,
+}) => {
+  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
+  const pending = Math.max(0, total - completed);
+  const strokeWidth = 17;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (percentage / 100) * circumference;
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col items-center justify-between">
+      <div className="w-full text-center mb-1">
+        <h3 className="text-sm font-bold text-slate-800">{title}</h3>
+        {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+      </div>
+
+      <div className="relative flex items-center justify-center my-2" style={{ width: size, height: size }}>
+        <svg className="transform -rotate-90" width={size} height={size}>
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="transparent"
+            stroke={trackColor}
+            strokeWidth={strokeWidth}
+          />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="transparent"
+            stroke={primaryColor}
+            strokeWidth={strokeWidth}
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            strokeLinecap="round"
+            className="transition-all duration-500 ease-out"
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-3xl font-extrabold text-slate-900">{percentage}%</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Completed</span>
+        </div>
+      </div>
+
+      <div className="w-full grid grid-cols-2 gap-2 mt-2 pt-3 border-t border-slate-100 text-xs">
+        <div className="flex items-center justify-between bg-slate-50 px-3 py-1.5 rounded-lg">
+          <span className="flex items-center gap-1.5 font-medium text-slate-600">
+            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: primaryColor }} />
+            Done
+          </span>
+          <span className="font-bold text-slate-800">{completed}</span>
+        </div>
+        <div className="flex items-center justify-between bg-slate-50 px-3 py-1.5 rounded-lg">
+          <span className="flex items-center gap-1.5 font-medium text-slate-600">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
+            Pending
+          </span>
+          <span className="font-bold text-slate-800">{pending}</span>
+        </div>
+      </div>
+    </div>
   );
-  const caPass = caScore >= 40;
-  const eligible = labPass && caPass;
+};
 
-  const strengthScore = subj.labRequired
-    ? Math.round(Number(subj.labMark || 0) * 0.4 + caScore * 0.6)
-    : Math.round(caScore);
+// --- MULTI-SEGMENT SVG DONUT FOR WORK OPERATIONS ---
+const WorkBreakdownDonut = ({ workTasks }) => {
+  const size = 175;
+  const strokeWidth = 18;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
 
-  const labGap = subj.labRequired ? Math.max(0, 40 - Number(subj.labMark || 0)) : 0;
-  const caGap = Math.max(0, Number((40 - caScore).toFixed(1)));
+  const counts = WORK_CATEGORIES.map((cat) => ({
+    category: cat,
+    count: workTasks.filter((t) => t.category === cat).length,
+    color: WORK_CATEGORY_STYLES[cat].color,
+  }));
 
-  let statusLabel = "Eligible";
-  let reason = "Meets CA & Lab Gate requirements";
-  if (!labPass && !caPass) {
-    statusLabel = "Not Eligible (Lab & CA)";
-    reason = `Lab below 40 (need +${labGap}) & CA below 40 (need +${caGap})`;
-  } else if (!labPass) {
-    statusLabel = "Not Eligible (Lab < 40)";
-    reason = `Lab Gate rule requires ≥ 40 (short by ${labGap} marks)`;
-  } else if (!caPass) {
-    statusLabel = "Not Eligible (CA < 40)";
-    reason = `Continuous Assessment below 40 (short by ${caGap})`;
-  }
+  const total = workTasks.length;
+  let cumulativePercent = 0;
 
-  return {
-    ...subj,
-    labPass,
-    caPass,
-    caScore,
-    eligible,
-    strengthScore,
-    labGap,
-    caGap,
-    statusLabel,
-    reason,
-  };
-}
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col items-center justify-between">
+      <div className="w-full text-center mb-1">
+        <h3 className="text-sm font-bold text-slate-800">Finance Work Operations</h3>
+        <p className="text-xs text-slate-500 mt-0.5">Meetings, Visits, Calls & Updates</p>
+      </div>
 
-// --- AI ASSISTANT CLIENT ---
-function loadAiPrefs() {
-  try {
-    const raw = localStorage.getItem(AI_PREFS_KEY);
-    if (raw) {
-      return {
-        provider: "gemini",
-        geminiKey: "",
-        groqKey: "",
-        openaiKey: "",
-        geminiModel: "gemini-3.5-flash-lite",
-        groqModel: "llama-3.3-70b-versatile",
-        openaiModel: "gpt-4o-mini",
-        ...JSON.parse(raw),
-      };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return {
-    provider: "gemini",
-    geminiKey: "",
-    groqKey: "",
-    openaiKey: "",
-    geminiModel: "gemini-3.5-flash-lite",
-    groqModel: "llama-3.3-70b-versatile",
-    openaiModel: "gpt-4o-mini",
-  };
-}
+      <div className="relative flex items-center justify-center my-2" style={{ width: size, height: size }}>
+        <svg className="transform -rotate-90" width={size} height={size}>
+          {total === 0 ? (
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="transparent"
+              stroke="#e2e8f0"
+              strokeWidth={strokeWidth}
+            />
+          ) : (
+            counts.map((seg) => {
+              if (seg.count === 0) return null;
+              const pct = seg.count / total;
+              const dashArray = `${pct * circumference} ${circumference}`;
+              const dashOffset = -cumulativePercent * circumference;
+              cumulativePercent += pct;
+              return (
+                <circle
+                  key={seg.category}
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={radius}
+                  fill="transparent"
+                  stroke={seg.color}
+                  strokeWidth={strokeWidth}
+                  strokeDasharray={dashArray}
+                  strokeDashoffset={dashOffset}
+                  className="transition-all duration-500"
+                />
+              );
+            })
+          )}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-3xl font-extrabold text-slate-900">{total}</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Work Tasks</span>
+        </div>
+      </div>
 
-function buildSystemContext({ todos, ouslData, itClasses, financeItems }) {
-  const oEvaluated = ouslData;
-  const labDeficits = oEvaluated.filter((s) => !s.labPass);
-  const weakSubjects = oEvaluated.filter((s) => s.strengthScore < 65);
-  const strongSubjects = oEvaluated.filter((s) => s.strengthScore >= 75);
-
-  const pendingTodos = todos.filter((t) => !t.completed);
-  const allStudents = [
-    ...(itClasses.batchA?.students || []).map((st) => ({
-      ...st,
-      batch: "Grade 6 & 7 (Sat-Sun 6-7 PM)",
-    })),
-    ...(itClasses.batchB?.students || []).map((st) => ({
-      ...st,
-      batch: "Grade 8 & 9 (Sat-Sun 7-8:30 PM)",
-    })),
-  ];
-  const complaints = allStudents.filter((st) => st.complaint && st.complaint.trim());
-  const pendingStudentTasks = allStudents.filter((st) => st.taskStatus !== "Completed");
-
-  return `You are AIRA, the personal AI assistant inside Aravinth's Task & Operations System.
-User profile: 2nd-year BSc Software Engineering student at Open University of Sri Lanka (OUSL), working in finance operations (Muttur branch / recovery & CRM workflows) and teaching weekend IT classes (Grade 6 & 7 Sat-Sun 6:00-7:00 PM; Grade 8 & 9 Sat-Sun 7:00-8:30 PM).
-Reply clearly, concisely, and practically. Match the user's language (English, Tamil, or Tanglish as appropriate).
-If the user asks to create or add a task/reminder, include a line at the end formatted strictly as:
-SUGGESTED_TASK: <title> | <category: OUSL|Finance|IT Class|Personal> | <priority: High|Medium|Low> | <YYYY-MM-DD>
-
-LIVE APP SNAPSHOT:
-- Pending Tasks (${pendingTodos.length}): ${
-    pendingTodos.map((t) => `${t.title} [${t.category}, ${t.priority}, due ${t.dueDate}]`).join("; ") || "None"
-  }
-- Completed Tasks (${todos.length - pendingTodos.length}): ${
-    todos.filter((t) => t.completed).map((t) => t.title).join("; ") || "None"
-  }
-- OUSL Lab Gate (<40) Alerts: ${
-    labDeficits.map((s) => `${s.code} (${s.name}): Lab ${s.labMark}/100, needs +${s.labGap}`).join("; ") || "All lab gates passed"
-  }
-- OUSL Weak Subjects (<65% strength): ${
-    weakSubjects.map((s) => `${s.code} (${s.strengthScore}%, CA ${s.caScore}, Lab ${s.labMark})`).join("; ") || "None"
-  }
-- OUSL Strong Subjects (>=75% strength): ${
-    strongSubjects.map((s) => `${s.code} (${s.strengthScore}%)`).join("; ") || "None"
-  }
-- Weekend IT Class Complaints: ${
-    complaints.map((c) => `${c.name} (${c.batch}): ${c.complaint}`).join("; ") || "None"
-  }
-- Weekend IT Class Pending Tasks: ${
-    pendingStudentTasks.map((p) => `${p.name} (${p.batch}): ${p.taskStatus}`).join("; ") || "All completed"
-  }
-- Finance Items: ${financeItems.map((f) => `${f.title} [${f.status}]`).join("; ") || "None"}`;
-}
-
-function extractSuggestedTask(replyText) {
-  const match = replyText.match(/SUGGESTED_TASK:\s*(.+)$/im);
-  if (!match) return { cleanText: replyText, suggestedTask: null };
-  const raw = match[1].trim();
-  const cleanText = replyText.replace(/SUGGESTED_TASK:\s*.+$/im, "").trim();
-  const parts = raw.split("|").map((p) => p.trim());
-  const title = parts[0] || "";
-  if (!title) return { cleanText, suggestedTask: null };
-  const validCats = ["OUSL", "Finance", "IT Class", "Personal"];
-  const category = validCats.includes(parts[1]) ? parts[1] : "Personal";
-  const validPrios = ["High", "Medium", "Low"];
-  const priority = validPrios.includes(parts[2]) ? parts[2] : "Medium";
-  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(parts[3] || "")
-    ? parts[3]
-    : new Date().toISOString().split("T")[0];
-  return {
-    cleanText,
-    suggestedTask: { title, category, priority, dueDate },
-  };
-}
-
-async function callAiProvider(prefs, systemPrompt, history) {
-  const { provider } = prefs;
-  if (provider === "gemini") {
-    const key = (prefs.geminiKey || "").trim();
-    if (!key) throw new Error("Please add your Google Gemini API key in AIRA Settings.");
-    const model = prefs.geminiModel || "gemini-3.5-flash-lite";
-    const contents = history.map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-        key
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: { temperature: 0.6, maxOutputTokens: 900 },
-        }),
-      }
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `Gemini API error (${res.status})`);
-    }
-    const text =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text)
-        .filter(Boolean)
-        .join("\n") || "";
-    if (!text) throw new Error("Empty response returned by Gemini.");
-    return text;
-  }
-
-  if (provider === "groq") {
-    const key = (prefs.groqKey || "").trim();
-    if (!key) throw new Error("Please add your Groq API key in AIRA Settings.");
-    const model = prefs.groqModel || "llama-3.3-70b-versatile";
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.6,
-        max_tokens: 900,
-        messages: [{ role: "system", content: systemPrompt }, ...history],
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `Groq API error (${res.status})`);
-    }
-    return data?.choices?.[0]?.message?.content?.trim() || "Empty response from Groq.";
-  }
-
-  if (provider === "openai") {
-    const key = (prefs.openaiKey || "").trim();
-    if (!key) throw new Error("Please add your OpenAI API key in AIRA Settings.");
-    const model = prefs.openaiModel || "gpt-4o-mini";
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.6,
-        max_tokens: 900,
-        messages: [{ role: "system", content: systemPrompt }, ...history],
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `OpenAI API error (${res.status})`);
-    }
-    return data?.choices?.[0]?.message?.content?.trim() || "Empty response from OpenAI.";
-  }
-
-  throw new Error("Unsupported AI provider selected.");
-}
-
-// --- MAIN COMPONENT ---
-export default function TaskManagementSystem() {
-  const [roomId, setRoomId] = useState(() => {
-    return localStorage.getItem(`${STORAGE_PREFIX}room_id`) || DEFAULT_ROOM_ID;
-  });
-  const [roomInput, setRoomInput] = useState(roomId);
-  const [syncStatus, setSyncStatus] = useState(
-    isFirebaseConfigured ? "connecting" : "local-only"
+      <div className="w-full grid grid-cols-2 gap-1.5 mt-2 pt-3 border-t border-slate-100 text-[11px]">
+        {counts.map((c) => (
+          <div key={c.category} className="flex items-center justify-between bg-slate-50 px-2.5 py-1 rounded-md">
+            <span className="flex items-center gap-1.5 text-slate-600 truncate">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
+              <span className="truncate">{c.category.replace('Branch/System ', '')}</span>
+            </span>
+            <span className="font-bold text-slate-800 ml-1">{c.count}</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
-  const [lastSyncedAt, setLastSyncedAt] = useState("");
-  const [copiedCode, setCopiedCode] = useState(false);
+};
 
+// --- MAIN APPLICATION ---
+export default function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [toastMessage, setToastMessage] = useState('');
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  // Firebase Cloud Sync & Backup Refs/State
+  const fileInputRef = useRef(null);
+  const dbRef = useRef(null);
   const isRemoteUpdateRef = useRef(false);
-  const hasLoadedInitialRef = useRef(false);
-
-  const [activeTab, setActiveTab] = useState("overview");
-  const [selectedSemester, setSelectedSemester] = useState("all");
-  const [selectedBatch, setSelectedBatch] = useState("batchA");
-
-  // Push Notification State
-  const [pushSubscriptions, setPushSubscriptions] = useState(() => {
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('offline'); // 'offline' | 'connecting' | 'synced' | 'syncing' | 'error'
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const [syncErrorMsg, setSyncErrorMsg] = useState('');
+  const [syncRoomId, setSyncRoomId] = useState(() => {
     try {
-      const saved = localStorage.getItem(`${STORAGE_PREFIX}push_subs`);
-      return saved ? JSON.parse(saved) : [];
+      return localStorage.getItem('ousl_fin_sync_room') || 'ousl-finance-personal-os';
     } catch {
-      return [];
+      return 'ousl-finance-personal-os';
     }
   });
-  const [pushStatus, setPushStatus] = useState(() => {
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      return "subscribed";
-    }
-    return "idle";
-  });
-
-  // Core State
-  const [todos, setTodos] = useState(() => {
+  const [savedFirebaseConfig, setSavedFirebaseConfig] = useState(() => {
     try {
-      const saved = localStorage.getItem(`${STORAGE_PREFIX}todos`);
-      return saved ? JSON.parse(saved) : INITIAL_TODOS;
+      const raw = localStorage.getItem('ousl_fin_fb_config');
+      return raw ? JSON.parse(raw) : null;
     } catch {
-      return INITIAL_TODOS;
+      return null;
     }
   });
-
-  const [ouslData, setOuslData] = useState(() => {
+  const [roomInputText, setRoomInputText] = useState(syncRoomId);
+  const [configInputText, setConfigInputText] = useState(() => {
     try {
-      const saved = localStorage.getItem(`${STORAGE_PREFIX}ousl`);
-      return saved ? JSON.parse(saved) : INITIAL_OUSL_DATA;
+      return localStorage.getItem('ousl_fin_fb_config') || '';
     } catch {
-      return INITIAL_OUSL_DATA;
+      return '';
     }
   });
 
-  const [itClasses, setItClasses] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_PREFIX}it_classes`);
-      return saved ? JSON.parse(saved) : INITIAL_IT_CLASSES;
-    } catch {
-      return INITIAL_IT_CLASSES;
-    }
-  });
-
-  const [financeItems, setFinanceItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_PREFIX}finance`);
-      return saved ? JSON.parse(saved) : INITIAL_FINANCE_ITEMS;
-    } catch {
-      return INITIAL_FINANCE_ITEMS;
-    }
-  });
-
-  // AI Assistant State
-  const [aiOpen, setAiOpen] = useState(false);
+  // AIRA AI Assistant State (Gemini / Groq / OpenAI)
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
-  const [aiPrefs, setAiPrefs] = useState(loadAiPrefs);
-  const [aiInput, setAiInput] = useState("");
+  const [aiProvider, setAiProvider] = useState(() => localStorage.getItem('ousl_fin_ai_provider') || 'gemini');
+  const [aiApiKey, setAiApiKey] = useState(() => localStorage.getItem('ousl_fin_ai_key') || '');
+  const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState("");
   const [aiMessages, setAiMessages] = useState([
     {
-      id: "welcome-aira",
-      role: "assistant",
-      content:
-        "Hi Aravinth! I'm **AIRA**, connected to your live OUSL eligibility tracker, weekend IT batches, finance tasks, and cloud sync. Ask me anything or tell me to create a task!",
-      suggestedTask: null,
+      id: 'welcome-aira',
+      role: 'assistant',
+      text: 'Vanakkam bro! I am AIRA, your personal OUSL SE, Finance Work & Weekend IT Class co-pilot. Ask me about your exam eligibility, weak subjects, parent WhatsApp messages, or tell me to add new tasks!',
+      actions: [],
     },
   ]);
-  const chatEndRef = useRef(null);
+  const aiChatEndRef = useRef(null);
 
-  // Task Form State
-  const [newTaskTitle, setNewTaskTitle] = useState("");
-  const [newTaskCategory, setNewTaskCategory] = useState("OUSL");
-  const [newTaskPriority, setNewTaskPriority] = useState("High");
-  const [newTaskDueDate, setNewTaskDueDate] = useState("2026-12-08");
-  const [taskFilter, setTaskFilter] = useState("All");
-
-  // New IT Student Form State
-  const [newStudentName, setNewStudentName] = useState("");
-  const [newStudentGrade, setNewStudentGrade] = useState("Grade 6");
-
-  // New Finance Item State
-  const [newFinanceTitle, setNewFinanceTitle] = useState("");
-  const [newFinanceType, setNewFinanceType] = useState("Recovery");
-  const [newFinanceRef, setNewFinanceRef] = useState("");
-
-  useEffect(() => {
-    localStorage.setItem(`${STORAGE_PREFIX}room_id`, roomId);
-  }, [roomId]);
-
-  useEffect(() => {
-    localStorage.setItem(AI_PREFS_KEY, JSON.stringify(aiPrefs));
-  }, [aiPrefs]);
-
-  useEffect(() => {
-    if (aiOpen) {
-      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  // Persistent state loader
+  const loadState = (key, fallback) => {
+    try {
+      const saved = localStorage.getItem(key);
+      return saved ? JSON.parse(saved) : fallback;
+    } catch {
+      return fallback;
     }
-  }, [aiMessages, aiLoading, aiOpen]);
+  };
 
-  // Save locally + sync to Firestore
+  const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
+  const [selectedSemester, setSelectedSemester] = useState(2); // Default to active Sem 2
+  const [configuringSubjectId, setConfiguringSubjectId] = useState(null);
+  const [calculatorSubjectId, setCalculatorSubjectId] = useState(null);
+  const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
+
+  // Part-Time IT Class State (Sat & Sun 6:00 PM - 8:30 PM)
+  const [itStudents, setItStudents] = useState(() => loadState('ousl_fin_it_students_v1', INITIAL_IT_STUDENTS));
+  const [itTasks, setItTasks] = useState(() => loadState('ousl_fin_it_tasks_v1', INITIAL_IT_TASKS));
+  const [itComplaints, setItComplaints] = useState(() => loadState('ousl_fin_it_complaints_v1', INITIAL_IT_COMPLAINTS));
+  const [itBatchFilter, setItBatchFilter] = useState('All');
+  const [newItStudentName, setNewItStudentName] = useState('');
+  const [newItStudentGrade, setNewItStudentGrade] = useState('Grade 6');
+  const [newItStudentPhone, setNewItStudentPhone] = useState('');
+  const [newItTaskTitle, setNewItTaskTitle] = useState('');
+  const [newItTaskBatch, setNewItTaskBatch] = useState('Batch A (6:00 - 7:00 PM)');
+  const [newItTaskDue, setNewItTaskDue] = useState('Saturday 6:00 PM');
+  const [newComplaintStudent, setNewComplaintStudent] = useState('');
+  const [newComplaintGrade, setNewComplaintGrade] = useState('Grade 8');
+  const [newComplaintIssue, setNewComplaintIssue] = useState('');
+  const [newComplaintAction, setNewComplaintAction] = useState('');
+
+  // New Subject Form State
+  const [newSubCode, setNewSubCode] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [newSubExamDate, setNewSubExamDate] = useState('2026-12-28');
+  const [newSubComponents, setNewSubComponents] = useState([
+    'lecture',
+    'lab1',
+    'lab2',
+    'cat1',
+    'cat2',
+    'assessment',
+    'onlineQuiz',
+    'mockTest',
+    'finalExam',
+  ]);
+
+  // Finance Work State
+  const [workTasks, setWorkTasks] = useState(() => loadState('ousl_fin_work_v2', INITIAL_WORK_TASKS));
+  const [workFilter, setWorkFilter] = useState('All');
+  const [newWorkTitle, setNewWorkTitle] = useState('');
+  const [newWorkCategory, setNewWorkCategory] = useState('Call Follow-up');
+  const [newWorkClient, setNewWorkClient] = useState('');
+  const [newWorkLocation, setNewWorkLocation] = useState('');
+  const [newWorkPriority, setNewWorkPriority] = useState('High');
+  const [newWorkDue, setNewWorkDue] = useState('');
+  const [newWorkNotes, setNewWorkNotes] = useState('');
+
+  // Daily Habits & Master To-Do State
+  const [dailyHabits, setDailyHabits] = useState(() => loadState('ousl_fin_daily_v2', INITIAL_DAILY_HABITS));
+  const [newHabitTitle, setNewHabitTitle] = useState('');
+  const [newHabitTime, setNewHabitTime] = useState('');
+
+  const [weeklyTodo, setWeeklyTodo] = useState(() => loadState('ousl_fin_weekly_v2', INITIAL_WEEKLY_TODO));
+  const [everydayHabits, setEverydayHabits] = useState(() => loadState('ousl_fin_everyday_v2', INITIAL_EVERYDAY_HABITS));
+  const [monthlyTasks, setMonthlyTasks] = useState(() => loadState('ousl_fin_monthly_v2', INITIAL_MONTHLY_TASKS));
+  const [quarterlyTasks, setQuarterlyTasks] = useState(() => loadState('ousl_fin_quarterly_v2', INITIAL_QUARTERLY));
+  const [semiAnnualTasks, setSemiAnnualTasks] = useState(() => loadState('ousl_fin_semi_v2', INITIAL_SEMI_ANNUAL));
+  const [annuallyTasks, setAnnuallyTasks] = useState(() => loadState('ousl_fin_annual_v2', INITIAL_ANNUALLY));
+  const [weeklyNewInputs, setWeeklyNewInputs] = useState({});
+
+  // Save to localStorage
+  useEffect(() => localStorage.setItem('ousl_fin_subjects_v2', JSON.stringify(subjects)), [subjects]);
+  useEffect(() => localStorage.setItem('ousl_fin_it_students_v1', JSON.stringify(itStudents)), [itStudents]);
+  useEffect(() => localStorage.setItem('ousl_fin_it_tasks_v1', JSON.stringify(itTasks)), [itTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_it_complaints_v1', JSON.stringify(itComplaints)), [itComplaints]);
+  useEffect(() => localStorage.setItem('ousl_fin_work_v2', JSON.stringify(workTasks)), [workTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_daily_v2', JSON.stringify(dailyHabits)), [dailyHabits]);
+  useEffect(() => localStorage.setItem('ousl_fin_weekly_v2', JSON.stringify(weeklyTodo)), [weeklyTodo]);
+  useEffect(() => localStorage.setItem('ousl_fin_everyday_v2', JSON.stringify(everydayHabits)), [everydayHabits]);
+  useEffect(() => localStorage.setItem('ousl_fin_monthly_v2', JSON.stringify(monthlyTasks)), [monthlyTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_quarterly_v2', JSON.stringify(quarterlyTasks)), [quarterlyTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_semi_v2', JSON.stringify(semiAnnualTasks)), [semiAnnualTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_annual_v2', JSON.stringify(annuallyTasks)), [annuallyTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_ai_provider', aiProvider), [aiProvider]);
+  useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
+
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_PREFIX}todos`, JSON.stringify(todos));
-    localStorage.setItem(`${STORAGE_PREFIX}ousl`, JSON.stringify(ouslData));
-    localStorage.setItem(`${STORAGE_PREFIX}it_classes`, JSON.stringify(itClasses));
-    localStorage.setItem(`${STORAGE_PREFIX}finance`, JSON.stringify(financeItems));
-    localStorage.setItem(`${STORAGE_PREFIX}push_subs`, JSON.stringify(pushSubscriptions));
+    aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [aiMessages, aiDrawerOpen]);
 
-    if (!isFirebaseConfigured || !db || !roomId.trim()) return;
-    if (isRemoteUpdateRef.current) {
-      isRemoteUpdateRef.current = false;
+  // --- FIREBASE FIRESTORE REAL-TIME SYNC ---
+  const pushLocalStateToFirestore = async (dbInstance, room, silent = true) => {
+    if (!dbInstance || !room) return;
+    try {
+      setSyncStatus('syncing');
+      const docRef = doc(dbInstance, 'task_os_rooms', room);
+      await setDoc(
+        docRef,
+        {
+          updatedAt: new Date().toISOString(),
+          subjects,
+          itStudents,
+          itTasks,
+          itComplaints,
+          workTasks,
+          dailyHabits,
+          weeklyTodo,
+          everydayHabits,
+          monthlyTasks,
+          quarterlyTasks,
+          semiAnnualTasks,
+          annuallyTasks,
+          aiConfig: { provider: aiProvider, apiKey: aiApiKey },
+        },
+        { merge: true }
+      );
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      if (!silent) showToast('Pushed local data to Cloud!');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
+    }
+  };
+
+  useEffect(() => {
+    if (!savedFirebaseConfig || !syncRoomId) {
+      setSyncStatus('offline');
       return;
     }
-    if (!hasLoadedInitialRef.current) return;
+    let unsubscribe = () => {};
+    try {
+      setSyncStatus('connecting');
+      setSyncErrorMsg('');
+      const appName = `task-os-${savedFirebaseConfig.projectId || 'default'}`;
+      const existing = getApps().find((a) => a.name === appName);
+      const fbApp = existing ? getApp(appName) : initializeApp(savedFirebaseConfig, appName);
+      const db = getFirestore(fbApp);
+      dbRef.current = db;
 
-    const timer = setTimeout(async () => {
-      try {
-        setSyncStatus("syncing");
-        const payload = JSON.stringify({
-          todos,
-          ouslData,
-          itClasses,
-          financeItems,
-          pushSubscriptions,
-        });
-        await setDoc(
-          doc(db, "tms_rooms", roomId.trim()),
-          {
-            payload,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        setSyncStatus("synced");
-        setLastSyncedAt(new Date().toLocaleTimeString());
-      } catch (err) {
-        console.error("Firestore write error:", err);
-        setSyncStatus("error");
-      }
-    }, 450);
-
-    return () => clearTimeout(timer);
-  }, [todos, ouslData, itClasses, financeItems, pushSubscriptions, roomId]);
-
-  // Real-time Firestore listener
-  useEffect(() => {
-    if (!isFirebaseConfigured || !db || !roomId.trim()) {
-      setSyncStatus("local-only");
-      hasLoadedInitialRef.current = true;
-      return;
-    }
-
-    setSyncStatus("connecting");
-    hasLoadedInitialRef.current = false;
-    const roomRef = doc(db, "tms_rooms", roomId.trim());
-
-    getDoc(roomRef)
-      .then(async (snap) => {
-        if (!snap.exists()) {
-          const initialPayload = JSON.stringify({
-            todos,
-            ouslData,
-            itClasses,
-            financeItems,
-            pushSubscriptions,
-          });
-          await setDoc(roomRef, {
-            payload: initialPayload,
-            updatedAt: serverTimestamp(),
-          });
-        }
-        hasLoadedInitialRef.current = true;
-      })
-      .catch((err) => {
-        console.error("Initial room check failed:", err);
-        hasLoadedInitialRef.current = true;
-        setSyncStatus("error");
-      });
-
-    const unsubscribe = onSnapshot(
-      roomRef,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (data?.payload) {
-            try {
-              const parsed = JSON.parse(data.payload);
-              isRemoteUpdateRef.current = true;
-              if (Array.isArray(parsed.todos)) setTodos(parsed.todos);
-              if (parsed.ouslData) setOuslData(parsed.ouslData);
-              if (parsed.itClasses) setItClasses(parsed.itClasses);
-              if (Array.isArray(parsed.financeItems)) setFinanceItems(parsed.financeItems);
-              if (Array.isArray(parsed.pushSubscriptions)) {
-                setPushSubscriptions(parsed.pushSubscriptions);
-              }
-              setSyncStatus("synced");
-              setLastSyncedAt(new Date().toLocaleTimeString());
-            } catch (e) {
-              console.error("Failed to parse remote payload:", e);
+      const docRef = doc(db, 'task_os_rooms', syncRoomId);
+      unsubscribe = onSnapshot(
+        docRef,
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            isRemoteUpdateRef.current = true;
+            if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+            if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+            if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+            if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+            if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+            if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+            if (data.weeklyTodo && typeof data.weeklyTodo === 'object') setWeeklyTodo(data.weeklyTodo);
+            if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+            if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+            if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+            if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+            if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+            if (data.aiConfig && typeof data.aiConfig === 'object') {
+              if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
+              if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
             }
+            setSyncStatus('synced');
+            setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            setTimeout(() => {
+              isRemoteUpdateRef.current = false;
+            }, 350);
+          } else {
+            pushLocalStateToFirestore(db, syncRoomId, true);
           }
+        },
+        (err) => {
+          setSyncStatus('error');
+          setSyncErrorMsg(err?.message || 'Firestore listener error. Check Firestore rules.');
         }
-        hasLoadedInitialRef.current = true;
-      },
-      (error) => {
-        console.error("Firestore snapshot error:", error);
-        setSyncStatus("error");
-        hasLoadedInitialRef.current = true;
-      }
-    );
-
-    return () => unsubscribe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId]);
-
-  // --- LOCK-SCREEN WEB PUSH HANDLERS ---
-  const enableLockScreenPush = async () => {
-    try {
-      setPushStatus("loading");
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        alert("Push notifications are not supported on this browser.");
-        setPushStatus("error");
-        return;
-      }
-
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        alert("Please allow Notifications in browser/phone settings!");
-        setPushStatus("denied");
-        return;
-      }
-
-      const registration = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-        });
-      }
-
-      const subJson = subscription.toJSON();
-      setPushSubscriptions((prev) => {
-        const exists = prev.some((s) => s.endpoint === subJson.endpoint);
-        return exists ? prev : [...prev, subJson];
-      });
-
-      setPushStatus("subscribed");
-      alert("✅ Lock-Screen Push Enabled! Redmi 13 synced.");
+      );
     } catch (err) {
-      console.error("Push subscribe error:", err);
-      setPushStatus("error");
-      alert("Push setup error: " + err.message);
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Invalid Firebase configuration.');
+    }
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [savedFirebaseConfig, syncRoomId]);
+
+  // Debounced auto-push on local state changes
+  useEffect(() => {
+    if (!dbRef.current || !savedFirebaseConfig || isRemoteUpdateRef.current) return;
+    const timer = setTimeout(() => {
+      pushLocalStateToFirestore(dbRef.current, syncRoomId, true);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    subjects,
+    itStudents,
+    itTasks,
+    itComplaints,
+    workTasks,
+    dailyHabits,
+    weeklyTodo,
+    everydayHabits,
+    monthlyTasks,
+    quarterlyTasks,
+    semiAnnualTasks,
+    annuallyTasks,
+    aiProvider,
+    aiApiKey,
+  ]);
+
+  const handleSaveCloudConfig = (e) => {
+    e.preventDefault();
+    setSyncErrorMsg('');
+    const cleanedRoom = roomInputText.trim() || 'ousl-finance-personal-os';
+    try {
+      // Allow pasting raw JS object literal or strict JSON
+      const raw = configInputText.trim();
+      const jsonNormalized = raw
+        .replace(/const\s+\w+\s*=\s*/g, '')
+        .replace(/;+\s*$/g, '')
+        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+        .replace(/'/g, '"');
+      const parsed = JSON.parse(jsonNormalized);
+      if (!parsed.apiKey || !parsed.projectId) {
+        throw new Error('Config must include at least apiKey and projectId.');
+      }
+      localStorage.setItem('ousl_fin_fb_config', JSON.stringify(parsed));
+      localStorage.setItem('ousl_fin_sync_room', cleanedRoom);
+      setSyncRoomId(cleanedRoom);
+      setSavedFirebaseConfig(parsed);
+      setSyncModalOpen(false);
+      showToast('Connected to Firebase Cloud Sync!');
+    } catch (err) {
+      setSyncErrorMsg(`Could not parse Firebase config: ${err.message}`);
     }
   };
 
-  const sendTestLockScreenPush = async () => {
+  const handleForcePullFromCloud = async () => {
+    if (!dbRef.current || !syncRoomId) return;
     try {
-      if (!("serviceWorker" in navigator)) {
-        alert("Service Worker not supported.");
-        return;
-      }
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        alert("First click 'Enable Lock-Screen Push' button!");
-        return;
-      }
-      const res = await fetch("/api/notify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: subscription.toJSON(),
-          title: "🔔 AIRA OS Lock-Screen Alert",
-          body: "Super Aravinth! Unnoda Redmi 13 lock-screen notifications 100% live-la work aagudhu!",
-        }),
-      });
-      if (res.ok) {
-        alert("🚀 Test Push Sent! Phone screen lock panni check pannunga!");
+      setSyncStatus('syncing');
+      const docRef = doc(dbRef.current, 'task_os_rooms', syncRoomId);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        const data = snap.data();
+        isRemoteUpdateRef.current = true;
+        if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+        if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+        if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+        if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+        if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+        if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+        if (data.weeklyTodo) setWeeklyTodo(data.weeklyTodo);
+        if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+        if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+        if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+        if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+        if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+        setSyncStatus('synced');
+        showToast('Pulled latest tasks from Cloud!');
+        setTimeout(() => {
+          isRemoteUpdateRef.current = false;
+        }, 350);
       } else {
-        const errData = await res.json();
-        alert("Push Error: " + (errData.error || "Check Vercel Env Variables"));
+        setSyncStatus('synced');
+        showToast('No cloud document found yet for this Room ID.');
       }
     } catch (err) {
-      alert("Network Error: " + err.message);
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Pull failed');
     }
   };
 
-  // --- EVALUATED OUSL DATA ---
-  const evaluatedSem1 = useMemo(
-    () => (ouslData.sem1 || []).map(evaluateSubject),
-    [ouslData.sem1]
-  );
-  const evaluatedSem2 = useMemo(
-    () => (ouslData.sem2 || []).map(evaluateSubject),
-    [ouslData.sem2]
-  );
-  const allEvaluatedSubjects = useMemo(
-    () => [...evaluatedSem1, ...evaluatedSem2],
-    [evaluatedSem1, evaluatedSem2]
-  );
-
-  const visibleSubjects = useMemo(() => {
-    if (selectedSemester === "sem1") return evaluatedSem1;
-    if (selectedSemester === "sem2") return evaluatedSem2;
-    return allEvaluatedSubjects;
-  }, [selectedSemester, evaluatedSem1, evaluatedSem2, allEvaluatedSubjects]);
-
-  // --- TASK HANDLERS ---
-  const addTask = (e) => {
-    e.preventDefault();
-    if (!newTaskTitle.trim()) return;
-    const item = {
-      id: `t_${Date.now()}`,
-      title: newTaskTitle.trim(),
-      category: newTaskCategory,
-      priority: newTaskPriority,
-      dueDate: newTaskDueDate || "2026-12-08",
-      completed: false,
+  const handleImportJSON = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+        if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+        if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+        if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+        if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+        if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+        if (data.weeklyTodo) setWeeklyTodo(data.weeklyTodo);
+        if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+        if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+        if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+        if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+        if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+        showToast('Backup restored successfully!');
+      } catch {
+        showToast('Invalid JSON backup file.');
+      }
     };
-    setTodos((prev) => [item, ...prev]);
-    setNewTaskTitle("");
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
-  const addTaskFromAira = (taskObj) => {
-    const item = {
-      id: `t_aira_${Date.now()}`,
-      title: taskObj.title,
-      category: taskObj.category || "Personal",
-      priority: taskObj.priority || "Medium",
-      dueDate: taskObj.dueDate || new Date().toISOString().split("T")[0],
-      completed: false,
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 3000);
+  };
+
+  // --- AIRA AI ASSISTANT HANDLERS ---
+  const buildLiveAppContext = () => {
+    const academicSummary = subjects.map((s) => {
+      const calc = calculateOuslEligibility(s);
+      return {
+        sem: s.semester,
+        code: s.code,
+        name: s.name,
+        examDate: s.examDate,
+        labScore: calc.labScore,
+        labGatePassed: calc.labGatePassed,
+        totalX: calc.totalX,
+        eligible: calc.isOverallEligible,
+        strengthPct: calc.strengthPct,
+        strengthLabel: calc.strengthLabel,
+      };
+    });
+
+    const pendingWork = workTasks
+      .filter((w) => w.status !== 'Completed')
+      .map((w) => ({
+        title: w.title,
+        category: w.category,
+        client: w.clientOrRef,
+        priority: w.priority,
+        due: w.dueDate,
+        status: w.status,
+      }));
+
+    const itSummary = {
+      students: itStudents.map((st) => ({
+        name: st.name,
+        grade: st.grade,
+        batch: st.batch,
+        parentPhone: st.parentPhone,
+        satPresent: st.attendanceSat,
+        sunPresent: st.attendanceSun,
+        examScore: st.examScore,
+        taskStatus: st.taskStatus,
+      })),
+      openComplaints: itComplaints.filter((c) => c.status === 'Open'),
     };
-    setTodos((prev) => [item, ...prev]);
-    setAiMessages((prev) => [
-      ...prev,
-      {
-        id: `sys_${Date.now()}`,
-        role: "assistant",
-        content: `Added **${item.title}** (${item.category} • ${item.priority} • Due ${item.dueDate}) to your tasks and synced to cloud.`,
-        suggestedTask: null,
-      },
-    ]);
+
+    const todayTodos = weeklyTodo[FULL_DAYS[new Date().getDay()]] || [];
+
+    return JSON.stringify({
+      today: FULL_DAYS[new Date().getDay()],
+      ouslSubjects: academicSummary,
+      pendingFinanceWork: pendingWork,
+      weekendItClass: itSummary,
+      todayWeeklyTodos: todayTodos,
+    });
   };
 
-  const toggleTask = (id) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
-    );
+  const handleExecuteAiAction = (action) => {
+    if (!action || !action.title) return;
+    if (action.type === 'work') {
+      const newWork = {
+        id: `wk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: action.title,
+        category: WORK_CATEGORIES.includes(action.category) ? action.category : 'Call Follow-up',
+        clientOrRef: action.client || 'AIRA Scheduled',
+        locationOrContact: 'Muttur Branch',
+        priority: ['Urgent', 'High', 'Normal'].includes(action.priority) ? action.priority : 'High',
+        dueDate: action.dueDate || 'Today',
+        status: 'Pending',
+        notes: 'Added via AIRA AI Assistant',
+      };
+      setWorkTasks((prev) => [newWork, ...prev]);
+      showToast(`Added to Finance CRM: ${action.title}`);
+    } else if (action.type === 'complaint') {
+      const newComp = {
+        id: `itc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        studentName: action.studentName || 'IT Student',
+        grade: action.grade || 'Grade 8',
+        date: new Date().toISOString().slice(0, 10),
+        issue: action.title,
+        actionTaken: 'Logged via AIRA AI Assistant',
+        status: 'Open',
+      };
+      setItComplaints((prev) => [newComp, ...prev]);
+      showToast(`Logged IT Class Complaint: ${action.title}`);
+    } else {
+      const todayDay = FULL_DAYS[new Date().getDay()];
+      setWeeklyTodo((prev) => ({
+        ...prev,
+        [todayDay]: [
+          ...(prev[todayDay] || []),
+          { id: `w-${todayDay}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text: action.title, done: false },
+        ],
+      }));
+      showToast(`Added to ${todayDay} To-Do: ${action.title}`);
+    }
   };
 
-  const deleteTask = (id) => {
-    setTodos((prev) => prev.filter((t) => t.id !== id));
-  };
-
-  const filteredTodos = useMemo(() => {
-    if (taskFilter === "All") return todos;
-    if (taskFilter === "Pending") return todos.filter((t) => !t.completed);
-    if (taskFilter === "Completed") return todos.filter((t) => t.completed);
-    return todos.filter((t) => t.category === taskFilter);
-  }, [todos, taskFilter]);
-
-  // --- OUSL MARK HANDLERS ---
-  const updateSubjectField = (semKey, subjectCode, field, value) => {
-    const numVal = Math.max(0, Math.min(100, Number(value) || 0));
-    setOuslData((prev) => ({
-      ...prev,
-      [semKey]: (prev[semKey] || []).map((subj) =>
-        subj.code === subjectCode ? { ...subj, [field]: numVal } : subj
-      ),
-    }));
-  };
-
-  // --- IT CLASS HANDLERS ---
-  const currentBatch = itClasses[selectedBatch] || itClasses.batchA;
-
-  const updateStudent = (studentId, field, value) => {
-    setItClasses((prev) => ({
-      ...prev,
-      [selectedBatch]: {
-        ...prev[selectedBatch],
-        students: prev[selectedBatch].students.map((st) =>
-          st.id === studentId ? { ...st, [field]: value } : st
-        ),
-      },
-    }));
-  };
-
-  const addStudent = (e) => {
-    e.preventDefault();
-    if (!newStudentName.trim()) return;
-    const newSt = {
-      id: `st_${Date.now()}`,
-      name: newStudentName.trim(),
-      grade: newStudentGrade,
-      attendance: "Present",
-      examMark: 0,
-      taskStatus: "Pending",
-      complaint: "",
-    };
-    setItClasses((prev) => ({
-      ...prev,
-      [selectedBatch]: {
-        ...prev[selectedBatch],
-        students: [...prev[selectedBatch].students, newSt],
-      },
-    }));
-    setNewStudentName("");
-  };
-
-  const deleteStudent = (studentId) => {
-    setItClasses((prev) => ({
-      ...prev,
-      [selectedBatch]: {
-        ...prev[selectedBatch],
-        students: prev[selectedBatch].students.filter((st) => st.id !== studentId),
-      },
-    }));
-  };
-
-  const updateBatchNotes = (notes) => {
-    setItClasses((prev) => ({
-      ...prev,
-      [selectedBatch]: {
-        ...prev[selectedBatch],
-        sessionNotes: notes,
-      },
-    }));
-  };
-
-  // --- FINANCE HANDLERS ---
-  const addFinanceItem = (e) => {
-    e.preventDefault();
-    if (!newFinanceTitle.trim()) return;
-    setFinanceItems((prev) => [
-      {
-        id: `f_${Date.now()}`,
-        title: newFinanceTitle.trim(),
-        type: newFinanceType,
-        amountOrRef: newFinanceRef.trim() || "Muttur Branch",
-        status: "Pending",
-      },
-      ...prev,
-    ]);
-    setNewFinanceTitle("");
-    setNewFinanceRef("");
-  };
-
-  const cycleFinanceStatus = (id) => {
-    const order = ["Pending", "Active", "Completed"];
-    setFinanceItems((prev) =>
-      prev.map((f) => {
-        if (f.id !== id) return f;
-        const nextIdx = (order.indexOf(f.status) + 1) % order.length;
-        return { ...f, status: order[nextIdx] };
-      })
-    );
-  };
-
-  // --- AI SEND HANDLER ---
-  const handleSendAiMessage = async (presetPrompt) => {
-    const promptText = (typeof presetPrompt === "string" ? presetPrompt : aiInput).trim();
+  const handleSendAiPrompt = async (overridePrompt) => {
+    const promptText = (overridePrompt !== undefined ? overridePrompt : aiInput).trim();
     if (!promptText || aiLoading) return;
 
-    setAiError("");
-    if (typeof presetPrompt !== "string") setAiInput("");
+    if (!aiApiKey.trim()) {
+      setAiSettingsOpen(true);
+      showToast('Please enter your Gemini, Groq, or OpenAI API key first!');
+      return;
+    }
 
-    const userMsg = {
-      id: `u_${Date.now()}`,
-      role: "user",
-      content: promptText,
-      suggestedTask: null,
-    };
-    const nextHistory = [...aiMessages, userMsg];
-    setAiMessages(nextHistory);
+    const userMsg = { id: `u-${Date.now()}`, role: 'user', text: promptText, actions: [] };
+    setAiMessages((prev) => [...prev, userMsg]);
+    if (overridePrompt === undefined) setAiInput('');
     setAiLoading(true);
 
-    try {
-      const systemPrompt = buildSystemContext({
-        todos,
-        ouslData: allEvaluatedSubjects,
-        itClasses,
-        financeItems,
-      });
-      const apiHistory = nextHistory
-        .filter((m) => m.id !== "welcome-aira")
-        .slice(-10)
-        .map((m) => ({ role: m.role, content: m.content }));
+    const systemInstruction = `You are AIRA, an intelligent, encouraging personal productivity assistant for a 2nd-year OUSL BSc Software Engineering student in Sri Lanka who also works at a finance company (Muttur branch) and teaches part-time weekend IT classes (Grade 6-7: Sat/Sun 6-7 PM, Grade 8-9: Sat/Sun 7-8:30 PM).
+Respond clearly, concisely, and naturally (using friendly English or Tanglish if the user speaks Tanglish).
+Here is the user's LIVE app data right now:
+${buildLiveAppContext()}
 
-      const rawReply = await callAiProvider(aiPrefs, systemPrompt, apiHistory);
-      const { cleanText, suggestedTask } = extractSuggestedTask(rawReply);
+IMPORTANT ACTION RULE:
+Whenever the user asks you to add/schedule tasks, follow-ups, study goals, or complaints—OR when you recommend concrete next-step tasks—append a valid JSON block at the very end of your response using this exact format so the UI can render one-click Add buttons:
+\`\`\`json
+{"actions": [{"type": "todo", "title": "Revise EEI4362 Lab 3 & 4", "priority": "High"}, {"type": "work", "title": "Call overdue customer", "category": "Call Follow-up", "priority": "Urgent"}]}
+\`\`\`
+Valid "type" values: "todo" (for study/personal tasks), "work" (for finance branch/customer tasks), "complaint" (for IT student issues). Keep responses well-structured with bullet points.`;
+
+    try {
+      let rawReply = '';
+      if (aiProvider === 'gemini') {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+            aiApiKey.trim()
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [{ role: 'user', parts: [{ text: promptText }] }],
+              generationConfig: { temperature: 0.6 },
+            }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || 'Gemini API request failed');
+        rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+      } else {
+        const endpoint =
+          aiProvider === 'groq'
+            ? 'https://api.groq.com/openai/v1/chat/completions'
+            : 'https://api.openai.com/v1/chat/completions';
+        const model = aiProvider === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${aiApiKey.trim()}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemInstruction },
+              { role: 'user', content: promptText },
+            ],
+            temperature: 0.6,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || `${aiProvider.toUpperCase()} API request failed`);
+        rawReply = data?.choices?.[0]?.message?.content || 'No response generated.';
+      }
+
+      // Extract optional JSON actions block
+      let parsedActions = [];
+      let cleanText = rawReply;
+      const jsonMatch = rawReply.match(/```json\s*([\s\S]*?)```/i);
+      if (jsonMatch) {
+        try {
+          const parsed = JSON.parse(jsonMatch[1].trim());
+          if (Array.isArray(parsed.actions)) {
+            parsedActions = parsed.actions;
+          }
+          cleanText = rawReply.replace(jsonMatch[0], '').trim();
+        } catch {
+          // Keep text if JSON block wasn't strictly valid
+        }
+      }
 
       setAiMessages((prev) => [
         ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: "assistant",
-          content: cleanText,
-          suggestedTask,
-        },
+        { id: `a-${Date.now()}`, role: 'assistant', text: cleanText, actions: parsedActions },
       ]);
     } catch (err) {
-      setAiError(err.message || "Failed to reach AI provider.");
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          text: `⚠️ AI Connection Error: ${err.message}. Check your API key in AIRA Settings (⚙️).`,
+          actions: [],
+        },
+      ]);
     } finally {
       setAiLoading(false);
     }
   };
 
-  const handleApplyRoom = (e) => {
+  // --- COMPUTED METRICS ---
+  const stats = useMemo(() => {
+    // 1. Daily Routine
+    const dailyTotal = dailyHabits.length * 7;
+    const dailyDone = dailyHabits.reduce((acc, h) => acc + h.checks.filter(Boolean).length, 0);
+    const dailyPct = dailyTotal === 0 ? 0 : Math.round((dailyDone / dailyTotal) * 100);
+
+    // 2. Semester Academic Metrics (for active selectedSemester)
+    const semSubjects = subjects.filter((s) => s.semester === selectedSemester);
+    let semTotalComponents = 0;
+    let semDoneComponents = 0;
+    let finalExamsReady = 0;
+
+    semSubjects.forEach((sub) => {
+      sub.enabledComponents.forEach((compKey) => {
+        semTotalComponents += 1;
+        if (sub.statuses[compKey] === 'Done') {
+          semDoneComponents += 1;
+        }
+      });
+      if (sub.statuses.finalExam === 'Done') finalExamsReady += 1;
+    });
+    const semPct = semTotalComponents === 0 ? 0 : Math.round((semDoneComponents / semTotalComponents) * 100);
+    const eligibleSubjectsCount = semSubjects.filter((s) => calculateOuslEligibility(s).isOverallEligible).length;
+
+    // IT Class Metrics
+    const itTotalStudents = itStudents.length;
+    const itSatPresent = itStudents.filter((s) => s.attendanceSat).length;
+    const itSunPresent = itStudents.filter((s) => s.attendanceSun).length;
+    const itAvgExam = itTotalStudents === 0 ? 0 : Math.round(itStudents.reduce((acc, s) => acc + (Number(s.examScore) || 0), 0) / itTotalStudents);
+    const itOpenComplaints = itComplaints.filter((c) => c.status === 'Open').length;
+
+    // 3. Finance Work Metrics
+    const workTotal = workTasks.length;
+    const workCompleted = workTasks.filter((w) => w.status === 'Completed').length;
+    const workPending = workTasks.filter((w) => w.status !== 'Completed').length;
+    const urgentWork = workTasks.filter((w) => w.status !== 'Completed' && w.priority === 'Urgent').length;
+
+    // 4. Master To-Do
+    let weeklyTotal = 0;
+    let weeklyDone = 0;
+    Object.values(weeklyTodo).forEach((list) => {
+      weeklyTotal += list.length;
+      weeklyDone += list.filter((t) => t.done).length;
+    });
+
+    const everydayTotal = everydayHabits.length * 7;
+    const everydayDone = everydayHabits.reduce((acc, e) => acc + e.checks.filter(Boolean).length, 0);
+
+    const monthlyTotal = monthlyTasks.length * 12;
+    const monthlyDone = monthlyTasks.reduce((acc, m) => acc + m.checks.filter(Boolean).length, 0);
+
+    const quarterlyTotal = quarterlyTasks.length * 4;
+    const quarterlyDone = quarterlyTasks.reduce((acc, q) => acc + q.checks.filter(Boolean).length, 0);
+
+    const semiTotal = semiAnnualTasks.length * 2;
+    const semiDone = semiAnnualTasks.reduce((acc, s) => acc + s.checks.filter(Boolean).length, 0);
+
+    const annualTotal = annuallyTasks.length;
+    const annualDone = annuallyTasks.filter((a) => a.done).length;
+
+    return {
+      dailyTotal,
+      dailyDone,
+      dailyPct,
+      semSubjects,
+      semTotalComponents,
+      semDoneComponents,
+      semPct,
+      finalExamsReady,
+      eligibleSubjectsCount,
+      itTotalStudents,
+      itSatPresent,
+      itSunPresent,
+      itAvgExam,
+      itOpenComplaints,
+      workTotal,
+      workCompleted,
+      workPending,
+      urgentWork,
+      weeklyTotal,
+      weeklyDone,
+      everydayTotal,
+      everydayDone,
+      monthlyTotal,
+      monthlyDone,
+      quarterlyTotal,
+      quarterlyDone,
+      semiTotal,
+      semiDone,
+      annualTotal,
+      annualDone,
+    };
+  }, [dailyHabits, subjects, selectedSemester, itStudents, itComplaints, workTasks, weeklyTodo, everydayHabits, monthlyTasks, quarterlyTasks, semiAnnualTasks, annuallyTasks]);
+
+  const currentDayIndex = new Date().getDay();
+  const currentDayName = FULL_DAYS[currentDayIndex];
+
+  // --- ACADEMIC HANDLERS ---
+  const handleUpdateSubjectMark = (subjectId, field, value) => {
+    const numVal = value === '' ? 0 : Math.max(0, Number(value));
+    setSubjects((prev) =>
+      prev.map((sub) =>
+        sub.id === subjectId
+          ? {
+              ...sub,
+              marks: {
+                ...(sub.marks || {}),
+                [field]: numVal,
+              },
+            }
+          : sub
+      )
+    );
+  };
+
+  // --- IT CLASS HANDLERS ---
+  const handleAddItStudent = (e) => {
     e.preventDefault();
-    const cleaned = roomInput.trim();
-    if (!cleaned) return;
-    setRoomId(cleaned);
+    if (!newItStudentName.trim()) return;
+    const isJunior = newItStudentGrade === 'Grade 6' || newItStudentGrade === 'Grade 7';
+    const created = {
+      id: `st-${Date.now()}`,
+      name: newItStudentName.trim(),
+      grade: newItStudentGrade,
+      batch: isJunior ? 'Batch A (6:00 - 7:00 PM)' : 'Batch B (7:00 - 8:30 PM)',
+      parentPhone: newItStudentPhone.trim() || 'Not provided',
+      attendanceSat: true,
+      attendanceSun: true,
+      examScore: 0,
+      taskStatus: 'Pending',
+      behaviorNote: 'New student enrolled',
+    };
+    setItStudents((prev) => [...prev, created]);
+    setNewItStudentName('');
+    setNewItStudentPhone('');
+    showToast(`Added ${created.name} (${created.grade})!`);
   };
 
-  const handleCopyRoomCode = () => {
-    navigator.clipboard?.writeText(roomId);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1800);
+  const toggleItAttendance = (id, dayField) => {
+    setItStudents((prev) =>
+      prev.map((st) => (st.id === id ? { ...st, [dayField]: !st[dayField] } : st))
+    );
   };
 
-  // --- SUMMARY METRICS ---
-  const pendingTaskCount = todos.filter((t) => !t.completed).length;
-  const eligibleCount = allEvaluatedSubjects.filter((s) => s.eligible).length;
-  const batchAPresent = (itClasses.batchA?.students || []).filter(
-    (s) => s.attendance === "Present"
-  ).length;
-  const batchBPresent = (itClasses.batchB?.students || []).filter(
-    (s) => s.attendance === "Present"
-  ).length;
-  const totalComplaints = [
-    ...(itClasses.batchA?.students || []),
-    ...(itClasses.batchB?.students || []),
-  ].filter((s) => s.complaint && s.complaint.trim()).length;
+  const updateItStudentField = (id, field, val) => {
+    setItStudents((prev) =>
+      prev.map((st) => (st.id === id ? { ...st, [field]: val } : st))
+    );
+  };
 
-  const activeProviderConfigured =
-    (aiPrefs.provider === "gemini" && Boolean(aiPrefs.geminiKey?.trim())) ||
-    (aiPrefs.provider === "groq" && Boolean(aiPrefs.groqKey?.trim())) ||
-    (aiPrefs.provider === "openai" && Boolean(aiPrefs.openaiKey?.trim()));
+  const handleAddItTask = (e) => {
+    e.preventDefault();
+    if (!newItTaskTitle.trim()) return;
+    const gradeLabel = newItTaskBatch.includes('Batch A') ? 'Grade 6 & 7' : 'Grade 8 & 9';
+    setItTasks((prev) => [
+      {
+        id: `itt-${Date.now()}`,
+        batch: newItTaskBatch,
+        grade: gradeLabel,
+        title: newItTaskTitle.trim(),
+        dueDate: newItTaskDue.trim() || 'Weekend Class',
+        status: 'Pending',
+      },
+      ...prev,
+    ]);
+    setNewItTaskTitle('');
+    showToast('IT Class task added!');
+  };
+
+  const handleAddItComplaint = (e) => {
+    e.preventDefault();
+    if (!newComplaintStudent.trim() || !newComplaintIssue.trim()) return;
+    setItComplaints((prev) => [
+      {
+        id: `itc-${Date.now()}`,
+        studentName: newComplaintStudent.trim(),
+        grade: newComplaintGrade,
+        date: new Date().toISOString().slice(0, 10),
+        issue: newComplaintIssue.trim(),
+        actionTaken: newComplaintAction.trim() || 'Under observation',
+        status: 'Open',
+      },
+      ...prev,
+    ]);
+    setNewComplaintStudent('');
+    setNewComplaintIssue('');
+    setNewComplaintAction('');
+    showToast('Student complaint logged!');
+  };
+
+  const cycleComponentStatus = (subjectId, componentKey) => {
+    setSubjects((prev) =>
+      prev.map((sub) => {
+        if (sub.id !== subjectId) return sub;
+        const current = sub.statuses[componentKey] || 'Pending';
+        const nextIdx = (STATUS_CYCLE.indexOf(current) + 1) % STATUS_CYCLE.length;
+        const nextStatus = STATUS_CYCLE[nextIdx];
+        return {
+          ...sub,
+          statuses: {
+            ...sub.statuses,
+            [componentKey]: nextStatus,
+          },
+        };
+      })
+    );
+  };
+
+  const toggleSubjectComponentEnabled = (subjectId, componentKey) => {
+    if (componentKey === 'finalExam') return; // Final exam is mandatory for all subjects
+    setSubjects((prev) =>
+      prev.map((sub) => {
+        if (sub.id !== subjectId) return sub;
+        const exists = sub.enabledComponents.includes(componentKey);
+        const updatedEnabled = exists
+          ? sub.enabledComponents.filter((k) => k !== componentKey)
+          : [...sub.enabledComponents, componentKey];
+        // Maintain canonical order
+        const ordered = ALL_ACADEMIC_COMPONENTS.map((c) => c.key).filter((k) => updatedEnabled.includes(k));
+        return {
+          ...sub,
+          enabledComponents: ordered,
+          statuses: {
+            ...sub.statuses,
+            [componentKey]: sub.statuses[componentKey] || 'Pending',
+          },
+        };
+      })
+    );
+  };
+
+  const handleUpdateExamDate = (subjectId, newDate) => {
+    setSubjects((prev) =>
+      prev.map((sub) => (sub.id === subjectId ? { ...sub, examDate: newDate } : sub))
+    );
+  };
+
+  const handleAddSubject = (e) => {
+    e.preventDefault();
+    if (!newSubName.trim()) return;
+    const ordered = ALL_ACADEMIC_COMPONENTS.map((c) => c.key).filter(
+      (k) => newSubComponents.includes(k) || k === 'finalExam'
+    );
+    const initialStatuses = {};
+    ordered.forEach((k) => {
+      initialStatuses[k] = 'Pending';
+    });
+
+    const created = {
+      id: `sub-${Date.now()}`,
+      semester: selectedSemester,
+      code: newSubCode.trim().toUpperCase() || `EEI43${Math.floor(10 + Math.random() * 89)}`,
+      name: newSubName.trim(),
+      examDate: newSubExamDate || '2026-12-30',
+      enabledComponents: ordered,
+      marks: {
+        cat1: 0, cat2: 0, catCount: 2,
+        oq1: 0, oq2: 0, oqCount: 2,
+        mpMark: 0,
+        lab1: 0, lab2: 0, lab3: 0, lab4: 0, labCount: 2,
+      },
+      statuses: initialStatuses,
+    };
+
+    setSubjects((prev) => [...prev, created]);
+    setNewSubCode('');
+    setNewSubName('');
+    setShowAddSubjectModal(false);
+    showToast(`Added ${created.name} to Semester ${selectedSemester}!`);
+  };
+
+  const deleteSubject = (id) => {
+    setSubjects((prev) => prev.filter((s) => s.id !== id));
+    showToast('Subject removed.');
+  };
+
+  // --- WORK OPERATIONS HANDLERS ---
+  const handleAddWorkTask = (e) => {
+    e.preventDefault();
+    if (!newWorkTitle.trim()) return;
+    const created = {
+      id: `wk-${Date.now()}`,
+      title: newWorkTitle.trim(),
+      category: newWorkCategory,
+      clientOrRef: newWorkClient.trim() || 'Branch / General',
+      locationOrContact: newWorkLocation.trim() || 'Muttur Branch',
+      priority: newWorkPriority,
+      dueDate: newWorkDue.trim() || 'Today',
+      status: 'Pending',
+      notes: newWorkNotes.trim() || 'Follow-up scheduled.',
+    };
+    setWorkTasks((prev) => [created, ...prev]);
+    setNewWorkTitle('');
+    setNewWorkClient('');
+    setNewWorkLocation('');
+    setNewWorkDue('');
+    setNewWorkNotes('');
+    showToast('Work task / follow-up logged!');
+  };
+
+  const updateWorkStatus = (id, nextStatus) => {
+    setWorkTasks((prev) => prev.map((w) => (w.id === id ? { ...w, status: nextStatus } : w)));
+    showToast(`Marked as ${nextStatus}`);
+  };
+
+  const deleteWorkTask = (id) => {
+    setWorkTasks((prev) => prev.filter((w) => w.id !== id));
+    showToast('Work record removed.');
+  };
+
+  // --- DAILY & MASTER TO-DO HANDLERS ---
+  const toggleDailyCheck = (id, dayIdx) => {
+    setDailyHabits((prev) =>
+      prev.map((h) => {
+        if (h.id !== id) return h;
+        const updated = [...h.checks];
+        updated[dayIdx] = !updated[dayIdx];
+        return { ...h, checks: updated };
+      })
+    );
+  };
+
+  const handleAddDailyHabit = (e) => {
+    e.preventDefault();
+    if (!newHabitTitle.trim()) return;
+    setDailyHabits((prev) => [
+      ...prev,
+      {
+        id: `dh-${Date.now()}`,
+        title: newHabitTitle.trim(),
+        time: newHabitTime.trim() || 'Daily',
+        checks: [false, false, false, false, false, false, false],
+      },
+    ]);
+    setNewHabitTitle('');
+    setNewHabitTime('');
+    showToast('Daily habit added!');
+  };
+
+  const deleteDailyHabit = (id) => {
+    setDailyHabits((prev) => prev.filter((h) => h.id !== id));
+  };
+
+  const toggleWeeklyTodo = (day, id) => {
+    setWeeklyTodo((prev) => ({
+      ...prev,
+      [day]: prev[day].map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
+    }));
+  };
+
+  const addWeeklyTodo = (day, e) => {
+    e.preventDefault();
+    const text = (weeklyNewInputs[day] || '').trim();
+    if (!text) return;
+    setWeeklyTodo((prev) => ({
+      ...prev,
+      [day]: [...prev[day], { id: `w-${day}-${Date.now()}`, text, done: false }],
+    }));
+    setWeeklyNewInputs((prev) => ({ ...prev, [day]: '' }));
+    showToast(`Added to ${day}`);
+  };
+
+  const deleteWeeklyTodo = (day, id) => {
+    setWeeklyTodo((prev) => ({
+      ...prev,
+      [day]: prev[day].filter((item) => item.id !== id),
+    }));
+  };
+
+  const toggleGridCheck = (setter, id, idx) => {
+    setter((prev) =>
+      prev.map((row) => {
+        if (row.id !== id) return row;
+        const nextChecks = [...row.checks];
+        nextChecks[idx] = !nextChecks[idx];
+        return { ...row, checks: nextChecks };
+      })
+    );
+  };
+
+  const toggleAnnualTask = (id) => {
+    setAnnuallyTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+  };
+
+  const handleResetWeek = () => {
+    setDailyHabits((prev) => prev.map((h) => ({ ...h, checks: [false, false, false, false, false, false, false] })));
+    setEverydayHabits((prev) => prev.map((e) => ({ ...e, checks: [false, false, false, false, false, false, false] })));
+    setWeeklyTodo((prev) => {
+      const resetObj = {};
+      Object.keys(prev).forEach((day) => {
+        resetObj[day] = prev[day].map((t) => ({ ...t, done: false }));
+      });
+      return resetObj;
+    });
+    setConfirmResetOpen(false);
+    showToast('Weekly habit & planner checkboxes reset!');
+  };
+
+  const handleExportJSON = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      subjects,
+      itStudents,
+      itTasks,
+      itComplaints,
+      workTasks,
+      dailyHabits,
+      weeklyTodo,
+      everydayHabits,
+      monthlyTasks,
+      quarterlyTasks,
+      semiAnnualTasks,
+      annuallyTasks,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `OUSL_SE_Finance_TaskOS_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Full system backup downloaded!');
+  };
+
+  const configuringSubject = subjects.find((s) => s.id === configuringSubjectId);
+  const calculatorSubject = subjects.find((s) => s.id === calculatorSubjectId);
+  const filteredWorkTasks = workFilter === 'All' ? workTasks : workTasks.filter((w) => w.category === workFilter);
+  const filteredItStudents = itBatchFilter === 'All' ? itStudents : itStudents.filter((s) => s.batch === itBatchFilter);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* TOP BAR */}
-      <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-cyan-400 flex items-center justify-center shadow-lg">
-              <Sparkles className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight text-white">
-                OUSL • Finance • IT Class OS
-              </h1>
-              <p className="text-xs text-slate-400">
-                Unified Task, Academic Eligibility & Weekend Class Manager
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-14">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium animate-bounce">
+          <Sparkles className="w-4 h-4 text-emerald-400" />
+          {toastMessage}
+        </div>
+      )}
 
-          {/* LOCK-SCREEN PUSH + CLOUD SYNC BAR */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
+      {/* Reset Week Confirmation Modal */}
+      {confirmResetOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900">Reset Weekly Checkboxes?</h3>
+            <p className="text-sm text-slate-600 mt-2">
+              Idhu unga Daily Routine & Weekly To-Do list checkmarks-a mattum reset pannum. Unga Academic Semester subjects matrum Work Follow-ups safe-ah irukkum.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                onClick={() => setConfirmResetOpen(false)}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleResetWeek}
+                className="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 transition"
+              >
+                Reset Weekly Habits
+              </button>
+              <button
               onClick={enableLockScreenPush}
-              className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              title="Enable Lock-Screen Push Notifications on Redmi 13"
+              className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center gap-1.5 transition"
             >
-              <Bell className="w-3.5 h-3.5" />
-              <span>
-                {pushStatus === "loading"
-                  ? "Enabling..."
-                  : pushStatus === "subscribed"
-                  ? `Push Active (${pushSubscriptions.length})`
-                  : "Enable Lock-Screen Push"}
-              </span>
+              <span>🔔</span>
+              <span>{pushStatus === "subscribed" ? "Push Active" : "Enable Lock-Screen Push"}</span>
             </button>
 
             <button
               onClick={sendTestLockScreenPush}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition"
               title="Send Test Lock-Screen Notification"
             >
               Test Push
             </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs">
-              <Cloud
-                className={`w-4 h-4 ${
-                  syncStatus === "synced"
-                    ? "text-emerald-400"
-                    : syncStatus === "syncing" || syncStatus === "connecting"
-                    ? "text-amber-400 animate-pulse"
-                    : syncStatus === "error"
-                    ? "text-rose-400"
-                    : "text-slate-400"
-                }`}
-              />
-              <span className="font-medium capitalize">{syncStatus}</span>
-              {lastSyncedAt && (
-                <span className="text-slate-400 hidden sm:inline">• {lastSyncedAt}</span>
-              )}
+      {/* Configure Subject Components Modal */}
+      {configuringSubject && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                  {configuringSubject.code} • Semester {configuringSubject.semester}
+                </span>
+                <h3 className="text-lg font-bold text-slate-900">{configuringSubject.name}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Indha subject-ku enna assessment components irukko adha mattum ON pannunga (Final Exam mandatory).
+                </p>
+              </div>
+              <button
+                onClick={() => setConfiguringSubjectId(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <form onSubmit={handleApplyRoom} className="flex items-center gap-1.5">
-              <input
-                type="text"
-                value={roomInput}
-                onChange={(e) => setRoomInput(e.target.value)}
-                placeholder="Sync Room Code"
-                className="w-36 sm:w-44 px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 border border-slate-700 text-slate-100 focus:outline-none focus:border-indigo-500"
-              />
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 my-4">
+              {ALL_ACADEMIC_COMPONENTS.map((comp) => {
+                const isEnabled = configuringSubject.enabledComponents.includes(comp.key);
+                return (
+                  <button
+                    key={comp.key}
+                    type="button"
+                    disabled={comp.mandatory}
+                    onClick={() => toggleSubjectComponentEnabled(configuringSubject.id, comp.key)}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-semibold transition ${
+                      isEnabled
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100'
+                    } ${comp.mandatory ? 'opacity-90 cursor-not-allowed' : ''}`}
+                  >
+                    <span>{comp.label}</span>
+                    {isEnabled ? (
+                      <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                    ) : (
+                      <Circle className="w-4 h-4 text-slate-300 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-600">Final Exam Date:</span>
+                <input
+                  type="date"
+                  value={configuringSubject.examDate}
+                  onChange={(e) => handleUpdateExamDate(configuringSubject.id, e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-800 font-medium"
+                />
+              </div>
               <button
-                type="submit"
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-1 cursor-pointer"
-                title="Connect to Sync Room"
+                onClick={() => setConfiguringSubjectId(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Sync</span>
+                Done
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add New Subject Modal */}
+      {showAddSubjectModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleAddSubject}
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Add Subject to Semester {selectedSemester}</h3>
+                <p className="text-xs text-slate-500">Select the exact labs, CATs, and assessments for this course</p>
+              </div>
               <button
                 type="button"
-                onClick={handleCopyRoomCode}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 cursor-pointer"
-                title="Copy Room Code for Redmi 13"
+                onClick={() => setShowAddSubjectModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
               >
-                {copiedCode ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
+                <X className="w-5 h-5" />
               </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Course Code</label>
+                <input
+                  type="text"
+                  placeholder="e.g., EEI4369"
+                  value={newSubCode}
+                  onChange={(e) => setNewSubCode(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-600 mb-1">Subject Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Mobile Application Development"
+                  value={newSubName}
+                  onChange={(e) => setNewSubName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">Final Exam Target Date</label>
+              <input
+                type="date"
+                value={newSubExamDate}
+                onChange={(e) => setNewSubExamDate(e.target.value)}
+                className="px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-2">
+                Required Assessment Components (Final Exam is mandatory)
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {ALL_ACADEMIC_COMPONENTS.map((comp) => {
+                  const checked = newSubComponents.includes(comp.key) || comp.mandatory;
+                  return (
+                    <button
+                      type="button"
+                      key={comp.key}
+                      disabled={comp.mandatory}
+                      onClick={() =>
+                        setNewSubComponents((prev) =>
+                          prev.includes(comp.key) ? prev.filter((k) => k !== comp.key) : [...prev, comp.key]
+                        )
+                      }
+                      className={`flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium ${
+                        checked
+                          ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      <span>{comp.label}</span>
+                      {checked && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowAddSubjectModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+              >
+                Create Subject
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* OUSL Final Exam Eligibility Calculator Modal */}
+      {calculatorSubject && (() => {
+        const calc = calculateOuslEligibility(calculatorSubject);
+        const m = calculatorSubject.marks || {};
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                    {calculatorSubject.code} • Semester {calculatorSubject.semester}
+                  </span>
+                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <Calculator className="w-5 h-5 text-indigo-600" />
+                    Final Exam Eligibility & Strength Calculator
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{calculatorSubject.name}</p>
+                </div>
+                <button
+                  onClick={() => setCalculatorSubjectId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Formula & Gate Banner */}
+              <div
+                className={`p-4 rounded-2xl border ${
+                  !calc.labGatePassed
+                    ? 'bg-rose-50 border-rose-300 text-rose-900'
+                    : calc.isOverallEligible
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    {!calc.labGatePassed ? (
+                      <ShieldAlert className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <ShieldCheck className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="text-sm font-extrabold">
+                        {!calc.labGatePassed
+                          ? `NOT ELIGIBLE — Lab Component Score (${calc.labScore}) < 40`
+                          : calc.isOverallEligible
+                          ? `ELIGIBLE FOR FINAL EXAM — Total X = ${calc.totalX}`
+                          : `LAB GATE PASSED (${calc.labScore} ≥ 40), NEED MORE MARKS (X = ${calc.totalX} / 40)`}
+                      </p>
+                      <p className="text-xs mt-0.5 opacity-90">
+                        {!calc.labGatePassed
+                          ? 'Rule: (Total Lab Marks × Lab Count / 100) must be ≥ 40 before overall eligibility applies.'
+                          : 'Formula: X = (Total CAT × CAT Count / 100) + (Total OQ × OQ Count / 100) + (MP × 0.3) + (Total Lab × Lab Count / 100)'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/60">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Calculated X</span>
+                    <span className="text-2xl font-extrabold text-slate-900">{calc.totalX}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Marks Input Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* 1. Lab Marks (Gate >= 40) */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">1. Lab Tests (Gate ≥ 40)</span>
+                    <span className={`text-xs font-bold ${calc.labGatePassed ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      Score: {calc.labScore}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={m.labCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'labCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 3</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab3 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab3', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 4</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab4 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab4', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. CAT Marks */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">2. CAT Tests</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.catScore}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="5"
+                        value={m.catCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'catCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.cat1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'cat1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.cat2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'cat2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Online Quiz (OQ) Marks */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">3. Online Quizzes (OQ)</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.oqScore}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={m.oqCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oqCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.oq1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oq1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.oq2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oq2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Mini Project (MP * 0.3) */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">4. Mini Project (MP × 0.3)</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.mpScore}</span>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500">Mini Project Mark (0 - 100)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={m.mpMark ?? 0}
+                      onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'mpMark', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white mt-0.5"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Subject Strength Bar */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-bold text-slate-700">Subject Strength / Weak Analysis:</span>
+                  <span className={`font-extrabold ${calc.strengthText}`}>
+                    {calc.strengthPct}% — {calc.strengthLabel}
+                  </span>
+                </div>
+                <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${calc.strengthColor} transition-all duration-500`}
+                    style={{ width: `${calc.strengthPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <button
+                  onClick={() => setCalculatorSubjectId(null)}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  Save & Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Cloud Sync Settings Modal (Firebase Firestore Real-Time Sync) */}
+      {syncModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Cloud className="w-5 h-5 text-indigo-600" />
+                  Laptop ↔ Redmi 13 Real-Time Cloud Sync
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Paste your Firebase Web App config once on laptop and once on mobile using the same Sync Room ID.
+                </p>
+              </div>
+              <button
+                onClick={() => setSyncModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {syncErrorMsg && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {syncErrorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveCloudConfig} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  1. Shared Sync Room ID (Must match on Laptop & Mobile)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={roomInputText}
+                    onChange={(e) => setRoomInputText(e.target.value)}
+                    placeholder="e.g., ousl-finance-personal-os"
+                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(roomInputText);
+                      showToast('Sync Room ID copied!');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Copy
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  2. Firebase Config Object (from Firebase Console → Project Settings → Your Apps)
+                </label>
+                <textarea
+                  rows={6}
+                  value={configInputText}
+                  onChange={(e) => setConfigInputText(e.target.value)}
+                  placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "your-app.firebaseapp.com",\n  "projectId": "your-app",\n  "storageBucket": "your-app.appspot.com",\n  "messagingSenderId": "123456789",\n  "appId": "1:123456789:web:abcdef"\n}`}
+                  className="w-full p-3 text-xs font-mono rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-slate-50"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Tip: In Firebase Console → Firestore Database → Rules, allow read/write for your room (<code className="font-mono">allow read, write: if true;</code> for personal testing, or restrict to <code className="font-mono">task_os_rooms/&#123;roomId&#125;</code>).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                {savedFirebaseConfig ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => pushLocalStateToFirestore(dbRef.current, syncRoomId, false)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                    >
+                      <ArrowUpFromLine className="w-3.5 h-3.5" /> Push Local → Cloud
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleForcePullFromCloud}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                    >
+                      <ArrowDownToLine className="w-3.5 h-3.5" /> Pull Cloud → Local
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">Currently running in offline localStorage mode</span>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setSyncModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                  >
+                    Save & Connect Sync
+                  </button>
+                </div>
+              </div>
             </form>
           </div>
         </div>
+      )}
 
-        {/* NAVIGATION TABS */}
-        <nav className="max-w-7xl mx-auto mt-3 flex gap-2 overflow-x-auto pb-1">
-          {[
-            { id: "overview", label: "Overview & Tasks", icon: CheckCircle2 },
-            { id: "ousl", label: "OUSL Eligibility (Yr 2)", icon: GraduationCap },
-            { id: "itclass", label: "Weekend IT Classes", icon: Laptop },
-            { id: "finance", label: "Finance & CRM", icon: Landmark },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
+      {/* TOP STICKY HEADER */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between py-3.5 gap-3">
+            {/* Brand Identity */}
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-800 to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
+                <Target className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                    OUSL SE & Finance Work OS
+                  </h1>
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    Year 2 • Sem {selectedSemester}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  BSc Software Engineering Academic Matrix • Finance Branch CRM & Follow-ups • Daily Routine
+                </p>
+              </div>
+            </div>
+
+            {/* Header Actions & Live Cloud Sync Status */}
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+              {/* Live Cloud Sync Status Button */}
               <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 whitespace-nowrap transition cursor-pointer ${
-                  active
-                    ? "bg-indigo-600 text-white shadow"
-                    : "bg-slate-800/70 text-slate-300 hover:bg-slate-800"
+                onClick={() => {
+                  setRoomInputText(syncRoomId);
+                  setSyncModalOpen(true);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                  syncStatus === 'synced'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                    : syncStatus === 'syncing' || syncStatus === 'connecting'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : syncStatus === 'error'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                    : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
                 }`}
+                title="Configure Real-Time Cloud Sync between Laptop & Mobile"
               >
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
+                {syncStatus === 'synced' ? (
+                  <>
+                    <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Live Synced {lastSyncedAt ? `(${lastSyncedAt})` : ''}</span>
+                  </>
+                ) : syncStatus === 'syncing' || syncStatus === 'connecting' ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                    <span>Syncing...</span>
+                  </>
+                ) : syncStatus === 'error' ? (
+                  <>
+                    <CloudOff className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Sync Error — Fix</span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Connect Cloud Sync</span>
+                  </>
+                )}
               </button>
-            );
-          })}
-        </nav>
+
+              <button
+                onClick={() => setConfirmResetOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Week
+              </button>
+
+              <button
+                onClick={handleExportJSON}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition"
+                title="Download JSON Backup"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export
+              </button>
+
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                title="Restore JSON Backup"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Import
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                onChange={handleImportJSON}
+                className="hidden"
+              />
+            </div>
+          </div>
+          {/* 6-TAB NAVIGATION BAR */}
+          <nav className="flex overflow-x-auto no-scrollbar gap-1 pt-1">
+            {[
+              { id: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
+              { id: 'academic', label: 'OUSL Academic Matrix', icon: GraduationCap },
+              { id: 'work', label: 'Finance Work CRM', icon: Briefcase },
+              { id: 'itclass', label: 'Part-Time IT Class (G6–9)', icon: UsersRound },
+              { id: 'daily', label: 'Daily Routine', icon: Sun },
+              { id: 'master', label: 'Master To-Do List', icon: CalendarDays },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-all ${
+                    active
+                      ? 'border-indigo-600 text-indigo-700 bg-indigo-50/50 rounded-t-lg'
+                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/70 rounded-t-lg'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </header>
 
-      {/* MAIN CONTENT */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
-        {!isFirebaseConfigured && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <strong>Local Mode Active:</strong> Add{" "}
-              <code className="px-1 py-0.5 rounded bg-slate-800">VITE_FIREBASE_*</code>{" "}
-              variables in Vercel / <code className="px-1 py-0.5 rounded bg-slate-800">.env</code>{" "}
-              to enable real-time sync between your Windows laptop and Redmi 13.
-            </div>
-          </div>
-        )}
+      {/* MAIN CONTENT BODY */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        {/* =====================================================================
+            TAB 1: UNIFIED EXECUTIVE DASHBOARD
+           ===================================================================== */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-6">
+            {/* Top 4 KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Semester {selectedSemester} Readiness
+                  </p>
+                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{stats.semPct}%</p>
+                  <p className="text-xs text-indigo-600 font-semibold mt-1">
+                    {stats.semDoneComponents}/{stats.semTotalComponents} tasks • {stats.finalExamsReady}/{stats.semSubjects.length} Finals Done
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
+                  <GraduationCap className="w-6 h-6" />
+                </div>
+              </div>
 
-        {/* KPI SUMMARY CARDS */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span>Pending Tasks</span>
-              <CheckCircle2 className="w-4 h-4 text-indigo-400" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-white">{pendingTaskCount}</div>
-            <p className="text-xs text-slate-400 mt-1">
-              {todos.length - pendingTaskCount} completed of {todos.length}
-            </p>
-          </div>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Work Follow-ups & Visits
+                  </p>
+                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{stats.workPending}</p>
+                  <p className="text-xs text-rose-600 font-semibold mt-1">
+                    {stats.urgentWork} Urgent • {stats.workCompleted} Completed
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50 text-amber-600">
+                  <Briefcase className="w-6 h-6" />
+                </div>
+              </div>
 
-          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span>OUSL Exam Eligible</span>
-              <GraduationCap className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-white">
-              {eligibleCount} / {allEvaluatedSubjects.length}
-            </div>
-            <p className="text-xs text-slate-400 mt-1">Lab ≥ 40 & CA ≥ 40 required</p>
-          </div>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Daily Routine Score
+                  </p>
+                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{stats.dailyPct}%</p>
+                  <p className="text-xs text-emerald-600 font-semibold mt-1">
+                    {stats.dailyDone} / {stats.dailyTotal} weekly check-ins
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600">
+                  <Sun className="w-6 h-6" />
+                </div>
+              </div>
 
-          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span>Weekend IT Attendance</span>
-              <Users className="w-4 h-4 text-cyan-400" />
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Weekly To-Do Planner
+                  </p>
+                  <p className="text-3xl font-extrabold text-slate-900 mt-1">
+                    {stats.weeklyDone}/{stats.weeklyTotal}
+                  </p>
+                  <p className="text-xs text-teal-600 font-semibold mt-1">
+                    Today: {currentDayName}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-teal-50 text-teal-600">
+                  <Flame className="w-6 h-6" />
+                </div>
+              </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-white">
-              {batchAPresent + batchBPresent} Present
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
-              G6–7: {batchAPresent} • G8–9: {batchBPresent}
-            </p>
-          </div>
 
-          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span>Class Complaints</span>
-              <MessageSquare className="w-4 h-4 text-amber-400" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-white">{totalComplaints}</div>
-            <p className="text-xs text-slate-400 mt-1">Active student follow-ups</p>
-          </div>
-        </section>
+            {/* 3 Live Pie / Donut Charts Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <ProgressDonutChart
+                completed={stats.dailyDone}
+                total={stats.dailyTotal}
+                title="1. Daily Routine Consistency"
+                subtitle="Wakeup, Water, Pray, Exercise & Night Study"
+                primaryColor="#10b981"
+              />
 
-        {/* TAB 1: OVERVIEW & TASKS */}
-        {activeTab === "overview" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-white">
-                  Unified Action & Task List
-                </h2>
-                <div className="flex flex-wrap gap-1.5">
-                  {["All", "Pending", "Completed", "OUSL", "Finance", "IT Class", "Personal"].map(
-                    (f) => (
-                      <button
-                        key={f}
-                        onClick={() => setTaskFilter(f)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${
-                          taskFilter === f
-                            ? "bg-indigo-600 text-white"
-                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                        }`}
+              <ProgressDonutChart
+                completed={stats.semDoneComponents}
+                total={stats.semTotalComponents}
+                title={`2. OUSL Semester ${selectedSemester} Progress`}
+                subtitle="Lectures, Labs, CATs, Mini Projects & Finals"
+                primaryColor="#4f46e5"
+              />
+
+              <WorkBreakdownDonut workTasks={workTasks} />
+            </div>
+
+            {/* Critical Action Queue: Work + Study + Today's Habits */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left 6 Cols: Priority Finance Work Follow-ups & Visits */}
+              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <Briefcase className="w-4 h-4 text-amber-600" />
+                      Active Finance Work & Field Queue
+                    </h3>
+                    <p className="text-xs text-slate-500">Customer visits, recovery calls & branch updates</p>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab('work')}
+                    className="text-xs font-bold text-indigo-600 hover:underline"
+                  >
+                    Open CRM →
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  {workTasks
+                    .filter((w) => w.status !== 'Completed')
+                    .map((task) => (
+                      <div
+                        key={task.id}
+                        className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-white transition flex items-start justify-between gap-3"
                       >
-                        {f}
-                      </button>
-                    )
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${PRIORITY_STYLES[task.priority]}`}>
+                              {task.priority}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                WORK_CATEGORY_STYLES[task.category]?.badge
+                              }`}
+                            >
+                              {task.category}
+                            </span>
+                            <span className="text-[11px] text-slate-400 font-medium">{task.dueDate}</span>
+                          </div>
+                          <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">{task.title}</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {task.clientOrRef} • {task.locationOrContact}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => updateWorkStatus(task.id, 'Completed')}
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition flex items-center gap-1"
+                          title="Mark Completed"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Done
+                        </button>
+                      </div>
+                    ))}
+                  {workTasks.filter((w) => w.status !== 'Completed').length === 0 && (
+                    <div className="text-center py-8 text-xs text-slate-400">
+                      All finance work tasks & customer follow-ups completed!
+                    </div>
                   )}
                 </div>
               </div>
 
-              <form onSubmit={addTask} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input
-                  type="text"
-                  value={newTaskTitle}
-                  onChange={(e) => setNewTaskTitle(e.target.value)}
-                  placeholder="Add new task (OUSL lab, branch follow-up, IT worksheet)..."
-                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white focus:outline-none focus:border-indigo-500"
-                />
-                <select
-                  value={newTaskCategory}
-                  onChange={(e) => setNewTaskCategory(e.target.value)}
-                  className="sm:col-span-2 px-2.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
-                >
-                  <option value="OUSL">OUSL</option>
-                  <option value="Finance">Finance</option>
-                  <option value="IT Class">IT Class</option>
-                  <option value="Personal">Personal</option>
-                </select>
-                <select
-                  value={newTaskPriority}
-                  onChange={(e) => setNewTaskPriority(e.target.value)}
-                  className="sm:col-span-2 px-2.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
-                >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
-                <input
-                  type="date"
-                  value={newTaskDueDate}
-                  onChange={(e) => setNewTaskDueDate(e.target.value)}
-                  className="sm:col-span-2 px-2 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
-                />
-                <button
-                  type="submit"
-                  className="sm:col-span-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center cursor-pointer"
-                  title="Add Task"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </form>
-
-              <div className="space-y-2 max-h-[430px] overflow-y-auto pr-1">
-                {filteredTodos.length === 0 ? (
-                  <p className="text-sm text-slate-400 py-6 text-center">
-                    No tasks match this filter.
-                  </p>
-                ) : (
-                  filteredTodos.map((todo) => (
-                    <div
-                      key={todo.id}
-                      className="p-3 rounded-xl bg-slate-800/70 border border-slate-700/70 flex items-center justify-between gap-3"
-                    >
+              {/* Right 6 Cols: Semester Subject & Final Exam Readiness */}
+              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <GraduationCap className="w-4 h-4 text-indigo-600" />
+                      Semester {selectedSemester} Subjects & Final Exams
+                    </h3>
+                    <p className="text-xs text-slate-500">Click to open full assessment matrix</p>
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                    {[1, 2].map((sem) => (
                       <button
-                        onClick={() => toggleTask(todo.id)}
-                        className="flex items-start gap-3 text-left flex-1 cursor-pointer"
+                        key={sem}
+                        onClick={() => setSelectedSemester(sem)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
+                          selectedSemester === sem ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500'
+                        }`}
                       >
-                        {todo.completed ? (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                        ) : (
-                          <Circle className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
-                        )}
-                        <div>
-                          <div
-                            className={`text-sm font-medium ${
-                              todo.completed ? "line-through text-slate-500" : "text-white"
-                            }`}
-                          >
-                            {todo.title}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px]">
-                            <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">
-                              {todo.category}
+                        Sem {sem}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {stats.semSubjects.map((sub) => {
+                    const total = sub.enabledComponents.length;
+                    const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
+                    const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+                    const finalStatus = sub.statuses.finalExam || 'Pending';
+                    const elig = calculateOuslEligibility(sub);
+
+                    return (
+                      <div
+                        key={sub.id}
+                        onClick={() => setActiveTab('academic')}
+                        className="p-3.5 rounded-xl border border-slate-200/80 hover:border-indigo-300 bg-slate-50/40 hover:bg-indigo-50/20 cursor-pointer transition space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-extrabold text-indigo-600 uppercase mr-2">
+                              {sub.code}
                             </span>
+                            <span className="text-xs sm:text-sm font-bold text-slate-800">{sub.name}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
                             <span
-                              className={`px-2 py-0.5 rounded ${
-                                todo.priority === "High"
-                                  ? "bg-rose-500/20 text-rose-300"
-                                  : todo.priority === "Medium"
-                                  ? "bg-amber-500/20 text-amber-300"
-                                  : "bg-slate-700 text-slate-300"
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded border ${
+                                !elig.labGatePassed
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : elig.isOverallEligible
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
                               }`}
                             >
-                              {todo.priority}
+                              {!elig.labGatePassed
+                                ? `Lab < 40 (${elig.labScore})`
+                                : `X=${elig.totalX} (${elig.isOverallEligible ? 'Eligible' : 'Low'})`}
                             </span>
-                            <span className="text-slate-400 flex items-center gap-1">
-                              <Calendar className="w-3 h-3" /> {todo.dueDate}
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                finalStatus === 'Done'
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              Exam: {sub.examDate}
                             </span>
                           </div>
                         </div>
-                      </button>
-                      <button
-                        onClick={() => deleteTask(todo.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg cursor-pointer"
-                        title="Delete Task"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))
-                )}
+
+                        {/* Subject Strength Bar */}
+                        <div className="flex items-center gap-3">
+                          <span className={`text-[10px] font-bold w-28 shrink-0 ${elig.strengthText}`}>
+                            Strength: {elig.strengthPct}%
+                          </span>
+                          <div className="flex-1 h-2 bg-slate-200/70 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full ${elig.strengthColor} rounded-full transition-all duration-500`}
+                              style={{ width: `${elig.strengthPct}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-extrabold text-slate-600 w-14 text-right">
+                            {done}/{total}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* =====================================================================
+            TAB 2: OUSL ACADEMIC SEMESTER & SUBJECT MATRIX
+           ===================================================================== */}
+        {activeTab === 'academic' && (
+          <div className="space-y-6">
+            {/* Header Controls & Semester Switcher */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  OUSL BSc Software Engineering — Year 2 Assessment Matrix
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Click any status badge (<span className="font-semibold text-slate-700">Pending → In Progress → Done</span>) to update. Every subject includes a mandatory <span className="font-bold text-rose-600">Final Exam</span>.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Semester Toggle Pills */}
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+                  {[1, 2].map((sem) => (
+                    <button
+                      key={sem}
+                      onClick={() => setSelectedSemester(sem)}
+                      className={`px-4 py-2 rounded-lg text-xs font-extrabold transition ${
+                        selectedSemester === sem
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Semester {sem}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={() => setShowAddSubjectModal(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition"
+                >
+                  <Plus className="w-4 h-4" /> Add Subject
+                </button>
               </div>
             </div>
 
-            {/* RIGHT COLUMN: QUICK OUSL & WEEKEND SCHEDULE */}
-            <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
-                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-emerald-400" />
-                  <span>OUSL Lab Gate Watch (&lt; 40)</span>
-                </h3>
-                {allEvaluatedSubjects.filter((s) => !s.labPass).length === 0 ? (
-                  <p className="text-xs text-emerald-300">
-                    All lab-required subjects meet the ≥ 40 Lab Gate requirement.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {allEvaluatedSubjects
-                      .filter((s) => !s.labPass)
-                      .map((s) => (
-                        <div
-                          key={s.code}
-                          className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs"
-                        >
-                          <div className="font-semibold text-rose-200">
-                            {s.code} • {s.name}
+            {/* Subject Cards Grid + Semester Donut Summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left 9 Cols: Subject Cards */}
+              <div className="lg:col-span-9 space-y-5">
+                {stats.semSubjects.map((sub) => {
+                  const total = sub.enabledComponents.length;
+                  const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
+                  const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+                  const finalDone = sub.statuses.finalExam === 'Done';
+                  const elig = calculateOuslEligibility(sub);
+
+                  return (
+                    <div
+                      key={sub.id}
+                      className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden"
+                    >
+                      {/* Subject Header */}
+                      <div className="p-4 sm:p-5 bg-slate-50/80 border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-md text-xs font-extrabold bg-indigo-600 text-white">
+                              {sub.code}
+                            </span>
+                            <h3 className="text-base font-bold text-slate-900">{sub.name}</h3>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                                !elig.labGatePassed
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : elig.isOverallEligible
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {!elig.labGatePassed
+                                ? `Not Eligible (Lab ${elig.labScore} < 40)`
+                                : elig.isOverallEligible
+                                ? `Eligible • X = ${elig.totalX}`
+                                : `Pending Marks • X = ${elig.totalX}`}
+                            </span>
                           </div>
-                          <div className="text-rose-300/90 mt-0.5">
-                            Lab Mark: {s.labMark}/100 (Need +{s.labGap} to pass Lab Gate)
+                          <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-500">
+                            <span className="flex items-center gap-1 font-medium">
+                              <Calendar className="w-3.5 h-3.5 text-rose-500" />
+                              Final Exam Date: <strong className="text-slate-700">{sub.examDate}</strong>
+                            </span>
+                            <span>•</span>
+                            <span>
+                              Tasks: <strong className="text-indigo-700">{done} / {total}</strong> ({pct}%)
+                            </span>
                           </div>
                         </div>
-                      ))}
-                  </div>
-                )}
+
+                        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                          <button
+                            onClick={() => setCalculatorSubjectId(sub.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-2xs"
+                            title="Enter CAT, OQ, MP, and Lab marks to check Final Exam Eligibility"
+                          >
+                            <Calculator className="w-3.5 h-3.5" />
+                            Eligibility & Marks
+                          </button>
+                          <button
+                            onClick={() => setConfiguringSubjectId(sub.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition"
+                            title="Customize Labs, CATs, Mini Project for this subject"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                            Tasks
+                          </button>
+                          <button
+                            onClick={() => deleteSubject(sub.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                            title="Remove Subject"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Subject Weak / Strength Bar */}
+                      <div className="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-bold text-slate-600">Subject Strength:</span>
+                          <span className={`font-extrabold ${elig.strengthText}`}>
+                            {elig.strengthPct}% ({elig.strengthLabel})
+                          </span>
+                        </div>
+                        <div className="w-full sm:w-64 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${elig.strengthColor} rounded-full transition-all duration-500`}
+                            style={{ width: `${elig.strengthPct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Interactive Component Pills Matrix */}
+                      <div className="p-4 sm:p-5">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2.5">
+                          {sub.enabledComponents.map((compKey) => {
+                            const meta = ALL_ACADEMIC_COMPONENTS.find((c) => c.key === compKey);
+                            const status = sub.statuses[compKey] || 'Pending';
+                            const isFinal = compKey === 'finalExam';
+
+                            return (
+                              <button
+                                key={compKey}
+                                onClick={() => cycleComponentStatus(sub.id, compKey)}
+                                className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between gap-2 ${
+                                  isFinal
+                                    ? finalDone
+                                      ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-500/20'
+                                      : 'bg-rose-50/70 border-rose-300 ring-2 ring-rose-500/15 hover:border-rose-400'
+                                    : status === 'Done'
+                                    ? 'bg-emerald-50/50 border-emerald-200'
+                                    : status === 'In Progress'
+                                    ? 'bg-amber-50/50 border-amber-200'
+                                    : 'bg-white border-slate-200 hover:border-indigo-300'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className={`text-xs font-extrabold ${
+                                      isFinal ? 'text-rose-700' : 'text-slate-800'
+                                    }`}
+                                  >
+                                    {meta?.label || compKey}
+                                  </span>
+                                  {isFinal && <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
+                                </div>
+
+                                <span
+                                  className={`inline-flex items-center justify-center w-full py-1 px-2 rounded-lg text-[11px] font-bold border ${STATUS_BADGE_STYLES[status]}`}
+                                >
+                                  {status}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
-                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Laptop className="w-4 h-4 text-cyan-400" />
-                  <span>Weekend IT Class Schedule</span>
-                </h3>
-                <div className="space-y-2.5 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
-                    <div className="font-semibold text-cyan-300">Grade 6 &amp; 7</div>
-                    <div className="text-slate-300 mt-0.5">
-                      Saturday &amp; Sunday • 6:00 PM – 7:00 PM
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
-                    <div className="font-semibold text-purple-300">Grade 8 &amp; 9</div>
-                    <div className="text-slate-300 mt-0.5">
-                      Saturday &amp; Sunday • 7:00 PM – 8:30 PM
-                    </div>
+              {/* Right 3 Cols: Semester Donut & Final Exam Countdown */}
+              <div className="lg:col-span-3 space-y-6">
+                <ProgressDonutChart
+                  completed={stats.semDoneComponents}
+                  total={stats.semTotalComponents}
+                  title={`Semester ${selectedSemester} Overall`}
+                  subtitle="All Subjects & Labs Combined"
+                  primaryColor="#4f46e5"
+                  size={185}
+                />
+
+                <div className="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                    <AlertTriangle className="w-4 h-4 text-rose-600" />
+                    Final Exam Watchlist
+                  </h3>
+                  <div className="space-y-2.5">
+                    {stats.semSubjects.map((s) => {
+                      const isDone = s.statuses.finalExam === 'Done';
+                      return (
+                        <div
+                          key={s.id}
+                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-800 truncate">{s.code}</p>
+                            <p className="text-[11px] text-slate-500">{s.examDate}</p>
+                          </div>
+                          <button
+                            onClick={() => cycleComponentStatus(s.id, 'finalExam')}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                              isDone
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : 'bg-rose-100 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            {s.statuses.finalExam || 'Pending'}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -1480,681 +2991,1230 @@ export default function TaskManagementSystem() {
           </div>
         )}
 
-        {/* TAB 2: OUSL YEAR 2 ELIGIBILITY & STRENGTH BARS */}
-        {activeTab === "ousl" && (
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-white">
-                  OUSL Year 2 Eligibility Calculator &amp; Subject Strength
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Lab Gate rule requires Lab ≥ 40 (when applicable). CA = 40% CAT + 25% OQ + 35% MP (≥ 40 required).
-                </p>
-              </div>
-              <div className="flex gap-1.5">
-                {[
-                  { id: "all", label: "All Year 2" },
-                  { id: "sem1", label: "Semester 1" },
-                  { id: "sem2", label: "Semester 2" },
-                ].map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setSelectedSemester(s.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${
-                      selectedSemester === s.id
-                        ? "bg-indigo-600 text-white"
-                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
+        {/* =====================================================================
+            TAB 3: FINANCE WORK & FIELD OPERATIONS CRM
+           ===================================================================== */}
+        {activeTab === 'work' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left 8 Cols: Quick Log Form & Work CRM Table */}
+            <div className="lg:col-span-8 space-y-6">
+              {/* Log New Work Activity Form */}
+              <form
+                onSubmit={handleAddWorkTask}
+                className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-indigo-600" />
+                      Log Finance Work Activity / Customer Follow-up
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Track branch meetings, recovery field visits, customer calls, and system updates
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-6">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Task / Action Title *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g., Gold Loan Arrears Follow-up Call"
+                      value={newWorkTitle}
+                      onChange={(e) => setNewWorkTitle(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Category</label>
+                    <select
+                      value={newWorkCategory}
+                      onChange={(e) => setNewWorkCategory(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    >
+                      {WORK_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Priority</label>
+                    <select
+                      value={newWorkPriority}
+                      onChange={(e) => setNewWorkPriority(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    >
+                      <option value="Urgent">Urgent</option>
+                      <option value="High">High</option>
+                      <option value="Normal">Normal</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Customer / Account Ref</label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Mr. Nimal (#GL-3012)"
+                      value={newWorkClient}
+                      onChange={(e) => setNewWorkClient(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Location / Phone</label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Kinniya • 077-1234567"
+                      value={newWorkLocation}
+                      onChange={(e) => setNewWorkLocation(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Schedule / Due Time</label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Today 3:30 PM"
+                      value={newWorkDue}
+                      onChange={(e) => setNewWorkDue(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-9">
+                    <input
+                      type="text"
+                      placeholder="Notes / Call outcome / Promise-to-pay details..."
+                      value={newWorkNotes}
+                      onChange={(e) => setNewWorkNotes(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <button
+                      type="submit"
+                      className="w-full h-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
+                    >
+                      <Plus className="w-4 h-4" /> Add Work Task
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {/* Filter Tabs & Work Items List */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {['All', ...WORK_CATEGORIES].map((cat) => (
+                      <button
+                        key={cat}
+                        onClick={() => setWorkFilter(cat)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          workFilter === cat
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500">
+                    Showing {filteredWorkTasks.length} records
+                  </span>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {filteredWorkTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className={`p-4 transition ${
+                        task.status === 'Completed' ? 'bg-slate-50/70 opacity-75' : 'hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${PRIORITY_STYLES[task.priority]}`}>
+                              {task.priority}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                WORK_CATEGORY_STYLES[task.category]?.badge
+                              }`}
+                            >
+                              {task.category}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
+                              <Clock className="w-3 h-3" /> {task.dueDate}
+                            </span>
+                          </div>
+
+                          <h4
+                            className={`text-sm font-bold ${
+                              task.status === 'Completed' ? 'line-through text-slate-500' : 'text-slate-900'
+                            }`}
+                          >
+                            {task.title}
+                          </h4>
+
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                            <span className="flex items-center gap-1 font-medium">
+                              <Users className="w-3.5 h-3.5 text-slate-400" /> {task.clientOrRef}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-slate-400" /> {task.locationOrContact}
+                            </span>
+                          </div>
+
+                          {task.notes && (
+                            <p className="text-xs text-slate-500 bg-slate-100/80 px-3 py-1.5 rounded-lg inline-block">
+                              Note: {task.notes}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Status Selector & Quick Actions */}
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                          <select
+                            value={task.status}
+                            onChange={(e) => updateWorkStatus(task.id, e.target.value)}
+                            className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer focus:outline-none ${
+                              WORK_STATUS_STYLES[task.status]
+                            }`}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Rescheduled">Rescheduled</option>
+                          </select>
+
+                          <button
+                            onClick={() => deleteWorkTask(task.id)}
+                            className="p-1.5 text-slate-300 hover:text-rose-600 rounded-lg transition"
+                            title="Delete Record"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {visibleSubjects.map((subj) => {
-                const semKey = (ouslData.sem1 || []).some((x) => x.code === subj.code)
-                  ? "sem1"
-                  : "sem2";
-                const isWeak = subj.strengthScore < 65;
-                const isStrong = subj.strengthScore >= 75;
+            {/* Right 4 Cols: Work Operations Charts */}
+            <div className="lg:col-span-4 space-y-6">
+              <ProgressDonutChart
+                completed={stats.workCompleted}
+                total={stats.workTotal}
+                title="Work Completion Rate"
+                subtitle="Completed vs Pending Field & Desk Tasks"
+                primaryColor="#f59e0b"
+                size={195}
+              />
 
-                return (
-                  <div
-                    key={subj.code}
-                    className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700/80 space-y-3"
+              <WorkBreakdownDonut workTasks={workTasks} />
+            </div>
+          </div>
+        )}
+
+        {/* =====================================================================
+            TAB 4: PART-TIME IT CLASS MANAGEMENT (SAT & SUN: G6-7 & G8-9)
+           ===================================================================== */}
+        {activeTab === 'itclass' && (
+          <div className="space-y-6">
+            {/* Weekend Schedule Banner & Top KPIs */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    Weekend Part-Time IT Academy (Saturday & Sunday)
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                    6:00 PM – 8:30 PM
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-600">
+                  <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-bold">
+                    Batch A (Grade 6 & 7): 6:00 PM – 7:00 PM (1 Hr)
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-800 font-bold">
+                    Batch B (Grade 8 & 9): 7:00 PM – 8:30 PM (1 Hr 30 Mins)
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Attendance</span>
+                  <span className="text-sm font-extrabold text-emerald-700">
+                    Sat {stats.itSatPresent}/{stats.itTotalStudents} • Sun {stats.itSunPresent}/{stats.itTotalStudents}
+                  </span>
+                </div>
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Avg Exam</span>
+                  <span className="text-sm font-extrabold text-indigo-700">{stats.itAvgExam}%</span>
+                </div>
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Complaints</span>
+                  <span className="text-sm font-extrabold text-rose-600">{stats.itOpenComplaints} Open</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Student Attendance, Exam Marks & Tasks Register */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mr-2">
+                    <ClipboardCheck className="w-4 h-4 text-teal-600" />
+                    Student Attendance, Exam & Report Register
+                  </h3>
+                  {['All', 'Batch A (6:00 - 7:00 PM)', 'Batch B (7:00 - 8:30 PM)'].map((b) => (
+                    <button
+                      key={b}
+                      onClick={() => setItBatchFilter(b)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        itBatchFilter === b ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {b === 'All' ? 'All Grades (6–9)' : b}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Add Student Quick Form */}
+                <form onSubmit={handleAddItStudent} className="flex flex-wrap sm:flex-nowrap gap-2">
+                  <input
+                    type="text"
+                    placeholder="Student name..."
+                    value={newItStudentName}
+                    onChange={(e) => setNewItStudentName(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                  <select
+                    value={newItStudentGrade}
+                    onChange={(e) => setNewItStudentGrade(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-white"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-900 text-indigo-300">
-                          {subj.code} • {subj.credits} Cr
-                        </span>
-                        <h3 className="text-sm font-semibold text-white mt-1">
-                          {subj.name}
-                        </h3>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap ${
-                          subj.eligible
-                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                            : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
-                        }`}
-                      >
-                        {subj.statusLabel}
-                      </span>
-                    </div>
+                    <option value="Grade 6">Grade 6 (6–7 PM)</option>
+                    <option value="Grade 7">Grade 7 (6–7 PM)</option>
+                    <option value="Grade 8">Grade 8 (7–8:30 PM)</option>
+                    <option value="Grade 9">Grade 9 (7–8:30 PM)</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Parent phone..."
+                    value={newItStudentPhone}
+                    onChange={(e) => setNewItStudentPhone(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 w-32"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Student
+                  </button>
+                </form>
+              </div>
 
-                    <div className="grid grid-cols-4 gap-2 text-xs">
-                      {subj.labRequired ? (
-                        <label className="space-y-1">
-                          <span className="text-slate-400 block">Lab (≥40)</span>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-3 px-4">Student & Grade</th>
+                      <th className="py-3 px-3 text-center">Sat Att.</th>
+                      <th className="py-3 px-3 text-center">Sun Att.</th>
+                      <th className="py-3 px-3 text-center">Exam Mark (%)</th>
+                      <th className="py-3 px-3 text-center">Student Task</th>
+                      <th className="py-3 px-4">Progress Report / Remarks</th>
+                      <th className="py-3 px-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {filteredItStudents.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900 text-sm">{st.name}</div>
+                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                            <span className="font-bold text-indigo-600">{st.grade}</span>
+                            <span>•</span>
+                            <span>{st.batch}</span>
+                            <span>•</span>
+                            <span>{st.parentPhone}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <button
+                            onClick={() => toggleItAttendance(st.id, 'attendanceSat')}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                              st.attendanceSat
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-rose-100 text-rose-700 border border-rose-200'
+                            }`}
+                          >
+                            {st.attendanceSat ? 'Present' : 'Absent'}
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <button
+                            onClick={() => toggleItAttendance(st.id, 'attendanceSun')}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                              st.attendanceSun
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-rose-100 text-rose-700 border border-rose-200'
+                            }`}
+                          >
+                            {st.attendanceSun ? 'Present' : 'Absent'}
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-center">
                           <input
                             type="number"
                             min="0"
                             max="100"
-                            value={subj.labMark}
-                            onChange={(e) =>
-                              updateSubjectField(semKey, subj.code, "labMark", e.target.value)
-                            }
-                            className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                            value={st.examScore}
+                            onChange={(e) => updateItStudentField(st.id, 'examScore', Number(e.target.value))}
+                            className="w-16 text-center px-2 py-1 rounded-lg border border-slate-200 font-extrabold text-slate-800"
                           />
-                        </label>
-                      ) : (
-                        <div className="p-2 rounded-lg bg-slate-900/60 border border-slate-800 flex flex-col justify-center">
-                          <span className="text-[10px] text-slate-400">Lab Gate</span>
-                          <span className="text-xs font-medium text-slate-300">N/A</span>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <select
+                            value={st.taskStatus}
+                            onChange={(e) => updateItStudentField(st.id, 'taskStatus', e.target.value)}
+                            className={`px-2.5 py-1 rounded-lg font-bold border ${STATUS_BADGE_STYLES[st.taskStatus]}`}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Completed">Completed</option>
+                          </select>
+                        </td>
+                        <td className="py-3 px-4">
+                          <input
+                            type="text"
+                            value={st.behaviorNote}
+                            onChange={(e) => updateItStudentField(st.id, 'behaviorNote', e.target.value)}
+                            className="w-full min-w-[200px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 bg-white"
+                          />
+                        </td>
+                        <td className="py-3 px-2 text-center">
+                          <button
+                            onClick={() => setItStudents((prev) => prev.filter((item) => item.id !== st.id))}
+                            className="p-1 text-slate-300 hover:text-rose-600"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Bottom 2 Columns: Batch Tasks & Exams + Student Complaints Log */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left 6 Cols: Class Tasks, Practicals & Exams */}
+              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-indigo-600" />
+                    Batch Assignments, Practicals & Exams
+                  </h3>
+                  <p className="text-xs text-slate-500">Manage weekly homework and tests for Grade 6–7 & Grade 8–9</p>
+                </div>
+
+                <form onSubmit={handleAddItTask} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Assignment / Exam title..."
+                    value={newItTaskTitle}
+                    onChange={(e) => setNewItTaskTitle(e.target.value)}
+                    className="sm:col-span-5 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <select
+                    value={newItTaskBatch}
+                    onChange={(e) => setNewItTaskBatch(e.target.value)}
+                    className="sm:col-span-4 px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Batch A (6:00 - 7:00 PM)">Batch A (G6–7)</option>
+                    <option value="Batch B (7:00 - 8:30 PM)">Batch B (G8–9)</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="sm:col-span-3 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add
+                  </button>
+                </form>
+
+                <div className="space-y-2.5">
+                  {itTasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                            {t.grade}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{t.dueDate}</span>
                         </div>
-                      )}
-
-                      <label className="space-y-1">
-                        <span className="text-slate-400 block">CAT (40%)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={subj.catMark}
+                        <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1 truncate">{t.title}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          value={t.status}
                           onChange={(e) =>
-                            updateSubjectField(semKey, subj.code, "catMark", e.target.value)
+                            setItTasks((prev) =>
+                              prev.map((item) => (item.id === t.id ? { ...item, status: e.target.value } : item))
+                            )
                           }
-                          className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        />
-                      </label>
-
-                      <label className="space-y-1">
-                        <span className="text-slate-400 block">OQ (25%)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={subj.oqMark}
-                          onChange={(e) =>
-                            updateSubjectField(semKey, subj.code, "oqMark", e.target.value)
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        />
-                      </label>
-
-                      <label className="space-y-1">
-                        <span className="text-slate-400 block">MP (35%)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={subj.mpMark}
-                          onChange={(e) =>
-                            updateSubjectField(semKey, subj.code, "mpMark", e.target.value)
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        />
-                      </label>
+                          className={`text-[11px] font-bold px-2 py-1 rounded-lg border ${STATUS_BADGE_STYLES[t.status]}`}
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                        <button
+                          onClick={() => setItTasks((prev) => prev.filter((item) => item.id !== t.id))}
+                          className="p-1 text-slate-300 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
+                  ))}
+                </div>
+              </div>
 
-                    <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
-                      <span>
-                        Calculated CA: <strong className="text-white">{subj.caScore}%</strong>
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          isStrong
-                            ? "text-emerald-400"
-                            : isWeak
-                            ? "text-amber-400"
-                            : "text-sky-400"
+              {/* Right 6 Cols: Student Complaints & Discipline Log */}
+              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <MessageSquareWarning className="w-4 h-4 text-rose-600" />
+                    Student Complaints & Parent Follow-up Log
+                  </h3>
+                  <p className="text-xs text-slate-500">Record discipline, late homework, or parent communication</p>
+                </div>
+
+                <form onSubmit={handleAddItComplaint} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Student name..."
+                    value={newComplaintStudent}
+                    onChange={(e) => setNewComplaintStudent(e.target.value)}
+                    className="sm:col-span-4 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <select
+                    value={newComplaintGrade}
+                    onChange={(e) => setNewComplaintGrade(e.target.value)}
+                    className="sm:col-span-3 px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Grade 6">Grade 6</option>
+                    <option value="Grade 7">Grade 7</option>
+                    <option value="Grade 8">Grade 8</option>
+                    <option value="Grade 9">Grade 9</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Complaint / Issue..."
+                    value={newComplaintIssue}
+                    onChange={(e) => setNewComplaintIssue(e.target.value)}
+                    className="sm:col-span-5 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Action taken / Parent call note..."
+                    value={newComplaintAction}
+                    onChange={(e) => setNewComplaintAction(e.target.value)}
+                    className="sm:col-span-9 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <button
+                    type="submit"
+                    className="sm:col-span-3 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Log
+                  </button>
+                </form>
+
+                <div className="space-y-2.5">
+                  {itComplaints.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-start justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">{c.studentName}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                            {c.grade}
+                          </span>
+                          <span className="text-[11px] text-slate-400">{c.date}</span>
+                        </div>
+                        <p className="text-xs font-semibold text-rose-700">{c.issue}</p>
+                        <p className="text-[11px] text-slate-600">Action: {c.actionTaken}</p>
+                      </div>
+                      <button
+                        onClick={() =>
+                          setItComplaints((prev) =>
+                            prev.map((item) =>
+                              item.id === c.id
+                                ? { ...item, status: item.status === 'Open' ? 'Resolved' : 'Open' }
+                                : item
+                            )
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border shrink-0 ${
+                          c.status === 'Resolved'
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border-rose-300'
                         }`}
                       >
-                        {isStrong ? "Strong" : isWeak ? "Weak" : "Moderate"} ({subj.strengthScore}%)
+                        {c.status}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* =====================================================================
+            TAB 5: DAILY ACTIVITY ROUTINE
+           ===================================================================== */}
+        {activeTab === 'daily' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Daily Activity Routine Tracker</h2>
+                  <p className="text-xs text-slate-500">
+                    Balance full-time finance work & evening OUSL engineering study
+                  </p>
+                </div>
+
+                <form onSubmit={handleAddDailyHabit} className="flex flex-wrap sm:flex-nowrap gap-2">
+                  <input
+                    type="text"
+                    placeholder="New habit..."
+                    value={newHabitTitle}
+                    onChange={(e) => setNewHabitTitle(e.target.value)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-full sm:w-44"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Time (e.g., 7:00 PM)"
+                    value={newHabitTime}
+                    onChange={(e) => setNewHabitTime(e.target.value)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-28"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition shrink-0"
+                  >
+                    <Plus className="w-4 h-4" /> Add
+                  </button>
+                </form>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-3.5 px-4">Daily Activity / Habit</th>
+                      {DAYS.map((d, idx) => (
+                        <th
+                          key={d}
+                          className={`py-3.5 px-2 text-center ${
+                            idx === currentDayIndex ? 'text-emerald-700 bg-emerald-50/70' : ''
+                          }`}
+                        >
+                          {d}
+                        </th>
+                      ))}
+                      <th className="py-3.5 px-3 text-center">Progress</th>
+                      <th className="py-3.5 px-2 text-center"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {dailyHabits.map((habit) => {
+                      const doneCount = habit.checks.filter(Boolean).length;
+                      const pct = Math.round((doneCount / 7) * 100);
+                      return (
+                        <tr key={habit.id} className="hover:bg-slate-50/70 transition">
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-800 text-xs sm:text-sm">{habit.title}</div>
+                            <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
+                              <Clock className="w-3 h-3" /> {habit.time}
+                            </div>
+                          </td>
+                          {habit.checks.map((checked, idx) => (
+                            <td
+                              key={idx}
+                              className={`py-3 px-1.5 text-center ${
+                                idx === currentDayIndex ? 'bg-emerald-50/40' : ''
+                              }`}
+                            >
+                              <button
+                                onClick={() => toggleDailyCheck(habit.id, idx)}
+                                className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-all ${
+                                  checked
+                                    ? 'bg-emerald-500 text-white shadow-xs scale-105'
+                                    : 'bg-slate-100 text-slate-300 hover:bg-slate-200 hover:text-slate-500'
+                                }`}
+                              >
+                                {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                              </button>
+                            </td>
+                          ))}
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2 justify-center">
+                              <div className="w-14 h-2 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-emerald-500 rounded-full transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="text-xs font-bold text-slate-600 w-8 text-right">{pct}%</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-2 text-center">
+                            <button
+                              onClick={() => deleteDailyHabit(habit.id)}
+                              className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg transition"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="lg:col-span-4 space-y-6">
+              <ProgressDonutChart
+                completed={stats.dailyDone}
+                total={stats.dailyTotal}
+                title="Daily Routine Progress"
+                subtitle="Live Done vs Pending Ratio"
+                primaryColor="#10b981"
+                size={205}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* =====================================================================
+            TAB 5: MASTER TO-DO LIST (Multi-Horizon Planner)
+           ===================================================================== */}
+        {activeTab === 'master' && (
+          <div className="space-y-8">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-extrabold tracking-wide text-slate-900 uppercase">
+                  Master Multi-Horizon To-Do List
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Sunday–Saturday Weekly Board + Everyday, Monthly, Quarterly, Semi-Annual & Annual Goals
+                </p>
+              </div>
+              <div className="text-xs font-semibold text-slate-600 bg-slate-100 px-3.5 py-2 rounded-xl">
+                Weekly Tasks Done:{' '}
+                <span className="text-indigo-600 font-bold">
+                  {stats.weeklyDone} / {stats.weeklyTotal}
+                </span>
+              </div>
+            </div>
+
+            {/* 7-Column Sunday-Saturday Board */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5">
+              {FULL_DAYS.map((day) => {
+                const theme = DAY_THEME[day];
+                const tasks = weeklyTodo[day] || [];
+                const doneCount = tasks.filter((t) => t.done).length;
+                return (
+                  <div
+                    key={day}
+                    className={`bg-white rounded-2xl border ${theme.border} shadow-sm flex flex-col overflow-hidden`}
+                  >
+                    <div className={`${theme.headerBg} text-white px-3 py-2.5 flex items-center justify-between`}>
+                      <span className="text-xs font-extrabold uppercase tracking-wider">{day}</span>
+                      <span className="text-[11px] font-bold bg-white/25 px-1.5 py-0.5 rounded">
+                        {doneCount}/{tasks.length}
                       </span>
                     </div>
 
-                    {/* STRENGTH PROGRESS BAR */}
-                    <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden">
-                      <div
-                        className={`h-full transition-all ${
-                          isStrong
-                            ? "bg-emerald-500"
-                            : isWeak
-                            ? "bg-amber-500"
-                            : "bg-sky-500"
-                        }`}
-                        style={{ width: `${subj.strengthScore}%` }}
-                      />
+                    <div className="p-2.5 space-y-1.5 flex-1">
+                      {tasks.map((task) => (
+                        <div
+                          key={task.id}
+                          className="group flex items-start justify-between gap-1.5 p-1.5 rounded-lg hover:bg-slate-50 transition border-b border-slate-100 last:border-b-0"
+                        >
+                          <button
+                            onClick={() => toggleWeeklyTodo(day, task.id)}
+                            className="flex items-start gap-2 text-left flex-1"
+                          >
+                            {task.done ? (
+                              <CheckCircle2 className={`w-4 h-4 mt-0.5 shrink-0 ${theme.check}`} />
+                            ) : (
+                              <Circle className="w-4 h-4 mt-0.5 shrink-0 text-slate-300" />
+                            )}
+                            <span
+                              className={`text-xs leading-snug ${
+                                task.done ? 'line-through text-slate-400' : 'text-slate-700 font-medium'
+                              }`}
+                            >
+                              {task.text}
+                            </span>
+                          </button>
+                          <button
+                            onClick={() => deleteWeeklyTodo(day, task.id)}
+                            className="opacity-0 group-hover:opacity-100 text-slate-300 hover:text-rose-500 transition p-0.5"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
                     </div>
 
-                    <p className="text-[11px] text-slate-400">{subj.reason}</p>
+                    <form
+                      onSubmit={(e) => addWeeklyTodo(day, e)}
+                      className={`p-2 ${theme.lightBg} border-t ${theme.border} flex items-center gap-1`}
+                    >
+                      <input
+                        type="text"
+                        placeholder="+ Add task..."
+                        value={weeklyNewInputs[day] || ''}
+                        onChange={(e) => setWeeklyNewInputs((prev) => ({ ...prev, [day]: e.target.value }))}
+                        className="w-full bg-white text-xs px-2 py-1.5 rounded-lg border border-slate-200 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className={`p-1.5 rounded-lg ${theme.headerBg} text-white hover:opacity-90 transition shrink-0`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
                   </div>
                 );
               })}
             </div>
-          </div>
-        )}
 
-        {/* TAB 3: WEEKEND PART-TIME IT CLASSES */}
-        {activeTab === "itclass" && (
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-white">
-                  Weekend Part-Time IT Classes Manager
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Track attendance, exam marks, student tasks, complaints, and session notes.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                {["batchA", "batchB"].map((bKey) => (
-                  <button
-                    key={bKey}
-                    onClick={() => setSelectedBatch(bKey)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${
-                      selectedBatch === bKey
-                        ? "bg-indigo-600 text-white"
-                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                    }`}
-                  >
-                    {itClasses[bKey]?.shortLabel}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700 text-xs text-indigo-200 font-medium">
-              {currentBatch.label}
-            </div>
-
-            <form onSubmit={addStudent} className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={newStudentName}
-                onChange={(e) => setNewStudentName(e.target.value)}
-                placeholder="Student full name..."
-                className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white"
-              />
-              <select
-                value={newStudentGrade}
-                onChange={(e) => setNewStudentGrade(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
-              >
-                {selectedBatch === "batchA" ? (
-                  <>
-                    <option value="Grade 6">Grade 6</option>
-                    <option value="Grade 7">Grade 7</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="Grade 8">Grade 8</option>
-                    <option value="Grade 9">Grade 9</option>
-                  </>
-                )}
-              </select>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Student</span>
-              </button>
-            </form>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="py-2.5 px-3">Student</th>
-                    <th className="py-2.5 px-3">Grade</th>
-                    <th className="py-2.5 px-3">Attendance</th>
-                    <th className="py-2.5 px-3">Exam Mark</th>
-                    <th className="py-2.5 px-3">Task</th>
-                    <th className="py-2.5 px-3">Complaint / Note</th>
-                    <th className="py-2.5 px-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {currentBatch.students.map((st) => (
-                    <tr key={st.id} className="hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 font-medium text-white whitespace-nowrap">
-                        {st.name}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
-                        {st.grade}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <select
-                          value={st.attendance}
-                          onChange={(e) => updateStudent(st.id, "attendance", e.target.value)}
-                          className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        >
-                          <option value="Present">Present</option>
-                          <option value="Absent">Absent</option>
-                          <option value="Late">Late</option>
-                        </select>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={st.examMark}
-                          onChange={(e) =>
-                            updateStudent(
-                              st.id,
-                              "examMark",
-                              Math.max(0, Math.min(100, Number(e.target.value) || 0))
-                            )
-                          }
-                          className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        />
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <select
-                          value={st.taskStatus}
-                          onChange={(e) => updateStudent(st.id, "taskStatus", e.target.value)}
-                          className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        >
-                          <option value="Completed">Completed</option>
-                          <option value="Submitted">Submitted</option>
-                          <option value="Pending">Pending</option>
-                        </select>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <input
-                          type="text"
-                          value={st.complaint || ""}
-                          onChange={(e) => updateStudent(st.id, "complaint", e.target.value)}
-                          placeholder="Add complaint or remark..."
-                          className="w-52 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                        />
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          onClick={() => deleteStudent(st.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"
-                          title="Remove Student"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Class Session Report &amp; Lesson Notes</span>
-              </label>
-              <textarea
-                rows={3}
-                value={currentBatch.sessionNotes || ""}
-                onChange={(e) => updateBatchNotes(e.target.value)}
-                className="w-full p-3 rounded-xl bg-slate-800 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: FINANCE & CRM */}
-        {activeTab === "finance" && (
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
-            <div>
-              <h2 className="text-base font-semibold text-white">
-                Finance Operations, Recovery &amp; CRM Tracker
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Track daily routines, recovery follow-ups, and CRM logs. Click status badge to cycle.
-              </p>
-            </div>
-
-            <form onSubmit={addFinanceItem} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <input
-                type="text"
-                value={newFinanceTitle}
-                onChange={(e) => setNewFinanceTitle(e.target.value)}
-                placeholder="Add finance task or recovery follow-up..."
-                className="sm:col-span-6 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white"
-              />
-              <select
-                value={newFinanceType}
-                onChange={(e) => setNewFinanceType(e.target.value)}
-                className="sm:col-span-3 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
-              >
-                <option value="Recovery">Recovery</option>
-                <option value="Daily Routine">Daily Routine</option>
-                <option value="CRM Log">CRM Log</option>
-                <option value="Target">Target</option>
-              </select>
-              <input
-                type="text"
-                value={newFinanceRef}
-                onChange={(e) => setNewFinanceRef(e.target.value)}
-                placeholder="Account / Branch ref"
-                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
-              />
-              <button
-                type="submit"
-                className="sm:col-span-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </form>
-
-            <div className="space-y-2.5">
-              {financeItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="text-sm font-medium text-white">{item.title}</div>
-                    <div className="text-xs text-slate-400 mt-0.5">
-                      {item.type} • {item.amountOrRef}
-                    </div>
+            {/* Everyday & Monthly */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-5 bg-white rounded-2xl border border-lime-200 shadow-sm overflow-hidden">
+                <div className="bg-lime-600 text-white px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider">Everyday</span>
+                  <div className="flex gap-2.5 text-[11px] font-extrabold pr-1">
+                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                      <span key={i} className="w-5 text-center">
+                        {d}
+                      </span>
+                    ))}
                   </div>
-                  <button
-                    onClick={() => cycleFinanceStatus(item.id)}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
-                      item.status === "Completed"
-                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                        : item.status === "Active"
-                        ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
-                        : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                    }`}
-                  >
-                    {item.status}
-                  </button>
                 </div>
-              ))}
+                <div className="p-3 divide-y divide-slate-100">
+                  {everydayHabits.map((row) => (
+                    <div key={row.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-700 truncate">{row.title}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        {row.checks.map((val, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => toggleGridCheck(setEverydayHabits, row.id, idx)}
+                            className={`w-6 h-6 rounded transition ${
+                              val ? 'bg-lime-500' : 'bg-lime-100/70 hover:bg-lime-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+                <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center justify-between gap-2 overflow-x-auto">
+                  <span className="text-xs font-extrabold uppercase tracking-wider shrink-0">Monthly</span>
+                  <div className="flex gap-1.5 text-[11px] font-extrabold">
+                    {MONTHS_SHORT.map((m, i) => (
+                      <span key={i} className="w-5 text-center">
+                        {m}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="p-3 divide-y divide-slate-100 overflow-x-auto">
+                  {monthlyTasks.map((row) => (
+                    <div key={row.id} className="py-2 flex items-center justify-between gap-3 min-w-[460px]">
+                      <span className="text-xs font-medium text-slate-700 truncate">{row.title}</span>
+                      <div className="flex gap-1 shrink-0">
+                        {row.checks.map((val, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => toggleGridCheck(setMonthlyTasks, row.id, idx)}
+                            className={`w-5 h-5 rounded transition ${
+                              val ? 'bg-amber-400' : 'bg-amber-100/70 hover:bg-amber-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Quarterly, Semi-Annual & Annually */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-4 bg-white rounded-2xl border border-rose-200 shadow-sm overflow-hidden">
+                <div className="bg-rose-400 text-white px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider">Quarterly</span>
+                  <div className="flex gap-2 text-[11px] font-bold">
+                    {['Q1', 'Q2', 'Q3', 'Q4'].map((q) => (
+                      <span key={q} className="w-6 text-center">
+                        {q}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="p-3 divide-y divide-slate-100">
+                  {quarterlyTasks.map((row) => (
+                    <div key={row.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-700 truncate">{row.title}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        {row.checks.map((val, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => toggleGridCheck(setQuarterlyTasks, row.id, idx)}
+                            className={`w-6 h-6 rounded transition ${
+                              val ? 'bg-rose-400' : 'bg-rose-100/70 hover:bg-rose-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-3 bg-white rounded-2xl border border-purple-200 shadow-sm overflow-hidden">
+                <div className="bg-purple-500 text-white px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider">Semi-Annual</span>
+                  <div className="flex gap-2 text-[11px] font-bold">
+                    <span className="w-6 text-center">H1</span>
+                    <span className="w-6 text-center">H2</span>
+                  </div>
+                </div>
+                <div className="p-3 divide-y divide-slate-100">
+                  {semiAnnualTasks.map((row) => (
+                    <div key={row.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-700 truncate">{row.title}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        {row.checks.map((val, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => toggleGridCheck(setSemiAnnualTasks, row.id, idx)}
+                            className={`w-6 h-6 rounded transition ${
+                              val ? 'bg-purple-400' : 'bg-purple-100/70 hover:bg-purple-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 bg-white rounded-2xl border border-teal-200 shadow-sm overflow-hidden">
+                <div className="bg-teal-600 text-white px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider">Annually (Jan–Dec)</span>
+                  <span className="text-[11px] font-bold">
+                    {stats.annualDone}/{stats.annualTotal}
+                  </span>
+                </div>
+                <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                  {annuallyTasks.map((task) => (
+                    <button
+                      key={task.id}
+                      onClick={() => toggleAnnualTask(task.id)}
+                      className="flex items-center justify-between gap-2 py-1.5 px-2 rounded-lg hover:bg-teal-50/60 transition border-b border-slate-100 text-left"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded bg-teal-50 text-teal-700 font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                          {task.month}
+                        </span>
+                        <span
+                          className={`text-xs truncate ${
+                            task.done ? 'line-through text-slate-400' : 'text-slate-700 font-medium'
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                      </div>
+                      <span
+                        className={`w-5 h-5 rounded shrink-0 transition ${
+                          task.done ? 'bg-teal-500' : 'bg-teal-100/70'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )}
       </main>
 
-      {/* FLOATING AIRA AI ASSISTANT LAUNCHER */}
+      {/* =====================================================================
+          FLOATING AIRA AI ASSISTANT BUTTON & SLIDE-OVER DRAWER
+         ===================================================================== */}
       <button
-        onClick={() => setAiOpen((prev) => !prev)}
-        className="fixed bottom-5 right-5 z-40 px-4 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 hover:opacity-95 text-white shadow-2xl flex items-center gap-2.5 text-sm font-semibold cursor-pointer"
+        onClick={() => setAiDrawerOpen(true)}
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-indigo-600/30 hover:scale-105 active:scale-95 transition-all"
+        title="Open AIRA Personal AI Assistant"
       >
-        <Bot className="w-5 h-5" />
-        <span>{aiOpen ? "Close AIRA" : "Ask AIRA"}</span>
-        <span
-          className={`w-2.5 h-2.5 rounded-full ${
-            activeProviderConfigured ? "bg-emerald-300" : "bg-amber-300"
-          }`}
-          title={
-            activeProviderConfigured ? "AI Provider Key Configured" : "Add API Key in Settings"
-          }
-        />
+        <Bot className="w-5 h-5 text-amber-300" />
+        <span>Ask AIRA</span>
+        <span className="px-1.5 py-0.5 text-[10px] rounded-md bg-white/20 uppercase tracking-wider">AI</span>
       </button>
 
-      {/* AIRA AI ASSISTANT DRAWER */}
-      {aiOpen && (
-        <aside className="fixed bottom-20 right-4 sm:right-5 z-40 w-[calc(100vw-2rem)] sm:w-[420px] max-h-[76vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden">
-          <div className="px-4 py-3 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-indigo-300" />
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-white flex items-center gap-1.5">
-                  <span>AIRA Assistant</span>
-                  <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
-                    {aiPrefs.provider}
-                  </span>
+      {aiDrawerOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
+          <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
+            {/* Drawer Header */}
+            <div className="p-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center">
+                  <Bot className="w-5 h-5 text-amber-300" />
                 </div>
-                <p className="text-[11px] text-slate-400">
-                  Live OUSL, Finance &amp; IT Class context
-                </p>
+                <div>
+                  <h3 className="text-sm font-extrabold flex items-center gap-1.5">
+                    AIRA Co-Pilot
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 uppercase">
+                      {aiProvider}
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-indigo-200">
+                    Live OUSL • Finance CRM • IT Class Context
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setAiSettingsOpen((prev) => !prev)}
-                className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-300 cursor-pointer"
-                title="AI Provider & API Keys"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setAiOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-300 cursor-pointer"
-                title="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
 
-          {/* PROVIDER SETTINGS PANEL */}
-          {aiSettingsOpen && (
-            <div className="p-3.5 bg-slate-950/90 border-b border-slate-800 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-200">AI Provider Settings</span>
+              <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => setAiSettingsOpen(false)}
-                  className="text-indigo-400 hover:underline cursor-pointer"
+                  onClick={() => setAiSettingsOpen((prev) => !prev)}
+                  className={`p-2 rounded-xl border transition ${
+                    aiSettingsOpen || !aiApiKey
+                      ? 'bg-amber-400 text-slate-900 border-amber-300'
+                      : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                  }`}
+                  title="Configure AI Provider & API Key"
                 >
-                  Done
+                  <Settings2 className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setAiDrawerOpen(false)}
+                  className="p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition"
+                >
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-
-              <div className="grid grid-cols-3 gap-1.5">
-                {[
-                  { id: "gemini", label: "Google Gemini" },
-                  { id: "groq", label: "Groq" },
-                  { id: "openai", label: "OpenAI" },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setAiPrefs((prev) => ({ ...prev, provider: p.id }))}
-                    className={`py-1.5 rounded-lg font-medium cursor-pointer ${
-                      aiPrefs.provider === p.id
-                        ? "bg-indigo-600 text-white"
-                        : "bg-slate-800 text-slate-300"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              {aiPrefs.provider === "gemini" && (
-                <>
-                  <input
-                    type="password"
-                    value={aiPrefs.geminiKey}
-                    onChange={(e) =>
-                      setAiPrefs((prev) => ({ ...prev, geminiKey: e.target.value }))
-                    }
-                    placeholder="Gemini API Key (AIza...)"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                  />
-                  <input
-                    type="text"
-                    value={aiPrefs.geminiModel}
-                    onChange={(e) =>
-                      setAiPrefs((prev) => ({ ...prev, geminiModel: e.target.value }))
-                    }
-                    placeholder="Model (e.g. gemini-3.5-flash-lite)"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                  />
-                </>
-              )}
-
-              {aiPrefs.provider === "groq" && (
-                <>
-                  <input
-                    type="password"
-                    value={aiPrefs.groqKey}
-                    onChange={(e) =>
-                      setAiPrefs((prev) => ({ ...prev, groqKey: e.target.value }))
-                    }
-                    placeholder="Groq API Key (gsk_...)"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                  />
-                  <input
-                    type="text"
-                    value={aiPrefs.groqModel}
-                    onChange={(e) =>
-                      setAiPrefs((prev) => ({ ...prev, groqModel: e.target.value }))
-                    }
-                    placeholder="Model (e.g. llama-3.3-70b-versatile)"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                  />
-                </>
-              )}
-
-              {aiPrefs.provider === "openai" && (
-                <>
-                  <input
-                    type="password"
-                    value={aiPrefs.openaiKey}
-                    onChange={(e) =>
-                      setAiPrefs((prev) => ({ ...prev, openaiKey: e.target.value }))
-                    }
-                    placeholder="OpenAI API Key (sk-...)"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                  />
-                  <input
-                    type="text"
-                    value={aiPrefs.openaiModel}
-                    onChange={(e) =>
-                      setAiPrefs((prev) => ({ ...prev, openaiModel: e.target.value }))
-                    }
-                    placeholder="Model (e.g. gpt-4o-mini)"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                  />
-                </>
-              )}
-              <p className="text-[11px] text-slate-400">
-                Keys stay in this browser&apos;s local storage.
-              </p>
             </div>
-          )}
 
-          {/* QUICK PROMPTS */}
-          <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex gap-1.5 overflow-x-auto">
-            {[
-              "Today's game plan",
-              "OUSL lab & weak subjects",
-              "Draft parent messages for IT complaints",
-              "Add task: Revise EEI5486 lab tomorrow",
-            ].map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => handleSendAiMessage(q)}
-                className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 whitespace-nowrap cursor-pointer"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-
-          {/* CHAT MESSAGES */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-            {aiMessages.map((m) => (
-              <div
-                key={m.id}
-                className={`flex gap-2 ${
-                  m.role === "user" ? "justify-end" : "justify-start"
-                }`}
-              >
-                {m.role === "assistant" && (
-                  <div className="w-6 h-6 rounded-full bg-indigo-600/30 flex items-center justify-center shrink-0 mt-1">
-                    <Bot className="w-3.5 h-3.5 text-indigo-300" />
-                  </div>
-                )}
-                <div
-                  className={`max-w-[82%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
-                    m.role === "user"
-                      ? "bg-indigo-600 text-white"
-                      : "bg-slate-800 text-slate-100 border border-slate-700/80"
-                  }`}
-                >
-                  <div>{m.content}</div>
-                  {m.suggestedTask && (
+            {/* Collapsible API Key Settings Panel */}
+            {(aiSettingsOpen || !aiApiKey) && (
+              <div className="p-4 bg-indigo-50/90 border-b border-indigo-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-indigo-950">AI Engine & API Key Setup</span>
+                  {aiApiKey && (
                     <button
-                      type="button"
-                      onClick={() => addTaskFromAira(m.suggestedTask)}
-                      className="mt-2 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                      onClick={() => setAiSettingsOpen(false)}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
                     >
-                      <Plus className="w-3 h-3" />
-                      <span>Add Task: {m.suggestedTask.title}</span>
+                      Hide
                     </button>
                   )}
                 </div>
-                {m.role === "user" && (
-                  <div className="w-6 h-6 rounded-full bg-slate-700 flex items-center justify-center shrink-0 mt-1">
-                    <User className="w-3.5 h-3.5 text-slate-200" />
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'gemini', label: 'Gemini 2.5' },
+                    { id: 'groq', label: 'Groq Llama' },
+                    { id: 'openai', label: 'ChatGPT' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setAiProvider(p.id)}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-bold border transition ${
+                        aiProvider === p.id
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={aiApiKey}
+                    onChange={(e) => setAiApiKey(e.target.value)}
+                    placeholder={
+                      aiProvider === 'gemini'
+                        ? 'Paste Gemini API Key (AIza...)'
+                        : aiProvider === 'groq'
+                        ? 'Paste Groq API Key (gsk_...)'
+                        : 'Paste OpenAI API Key (sk-...)'
+                    }
+                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-indigo-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiSettingsOpen(false);
+                      showToast(`${aiProvider.toUpperCase()} API Key saved & synced!`);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700"
+                  >
+                    Save
+                  </button>
+                </div>
+                <p className="text-[11px] text-indigo-800/80">
+                  Tip: Key saves locally and syncs automatically to your Redmi 13 when Firebase Cloud Sync is active.
+                </p>
+              </div>
+            )}
+
+            {/* Quick Smart Prompt Chips */}
+            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 flex gap-1.5 overflow-x-auto no-scrollbar">
+              {[
+                {
+                  label: 'OUSL Eligibility Check',
+                  prompt: 'Check all my OUSL subjects, tell me which ones fail the Lab >= 40 gate or have weak strength, and suggest study tasks.',
+                },
+                {
+                  label: "Today's Action Plan",
+                  prompt: 'Give me a prioritized action plan for today balancing my Finance work follow-ups, OUSL study, and weekend IT class prep.',
+                },
+                {
+                  label: 'Parent WhatsApp Msg',
+                  prompt: 'Check which students were absent on Saturday or Sunday in my IT class and draft a polite WhatsApp message to send their parents.',
+                },
+                {
+                  label: 'Finance CRM Summary',
+                  prompt: 'Summarize my pending Finance branch work, customer visits, and urgent follow-ups.',
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  onClick={() => handleSendAiPrompt(chip.prompt)}
+                  disabled={aiLoading}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50 text-[11px] font-bold text-slate-700 transition"
+                >
+                  <Wand2 className="w-3 h-3 text-indigo-600" />
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Chat Messages Feed */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
+              {aiMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap shadow-2xs ${
+                      msg.role === 'user'
+                        ? 'bg-indigo-600 text-white rounded-br-xs'
+                        : 'bg-white border border-slate-200/90 text-slate-800 rounded-bl-xs'
+                    }`}
+                  >
+                    {msg.text}
                   </div>
-                )}
-              </div>
-            ))}
 
-            {aiLoading && (
-              <div className="text-xs text-slate-400 flex items-center gap-2">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-400" />
-                <span>AIRA is thinking...</span>
-              </div>
-            )}
+                  {/* One-click Action Buttons extracted from AI response */}
+                  {msg.actions && msg.actions.length > 0 && (
+                    <div className="mt-2 space-y-1.5 w-full max-w-[88%]">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 block">
+                        Suggested One-Click Actions:
+                      </span>
+                      {msg.actions.map((act, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => handleExecuteAiAction(act)}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-left transition"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-extrabold uppercase text-indigo-700 block">
+                              + Add to {act.type === 'work' ? 'Finance CRM' : act.type === 'complaint' ? 'IT Complaints' : 'Today To-Do'}
+                            </span>
+                            <span className="text-xs font-bold text-slate-800 truncate block">{act.title}</span>
+                          </div>
+                          <Plus className="w-4 h-4 text-indigo-600 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
 
-            {aiError && (
-              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs">
-                {aiError}
-              </div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
+              {aiLoading && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-indigo-600 bg-white border border-indigo-100 px-3.5 py-2.5 rounded-2xl w-fit">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  AIRA is analyzing your tasks & marks...
+                </div>
+              )}
+              <div ref={aiChatEndRef} />
+            </div>
 
-          {/* CHAT INPUT */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSendAiMessage();
-            }}
-            className="p-3 bg-slate-800/80 border-t border-slate-700 flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={aiInput}
-              onChange={(e) => setAiInput(e.target.value)}
-              placeholder="Ask AIRA about OUSL, Finance, IT class..."
-              className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
-            />
-            <button
-              type="submit"
-              disabled={aiLoading}
-              className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer"
-              title="Send"
+            {/* Bottom Prompt Input */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendAiPrompt();
+              }}
+              className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
             >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
-        </aside>
+              <input
+                type="text"
+                value={aiInput}
+                onChange={(e) => setAiInput(e.target.value)}
+                placeholder="Ask AIRA or say 'Add CAT 2 study task'..."
+                className="flex-1 px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                disabled={aiLoading || !aiInput.trim()}
+                className="p-2.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );
