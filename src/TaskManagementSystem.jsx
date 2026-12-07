@@ -388,8 +388,8 @@ function loadAiPrefs() {
   };
 }
 
-function buildSystemContext({ todos, o Declarations, itClasses, financeItems }) {
-  const oEvaluated = o Declarations;
+function buildSystemContext({ todos, ouslData, itClasses, financeItems }) {
+  const oEvaluated = ouslData;
   const labDeficits = oEvaluated.filter((s) => !s.labPass);
   const weakSubjects = oEvaluated.filter((s) => s.strengthScore < 65);
   const strongSubjects = oEvaluated.filter((s) => s.strengthScore >= 75);
@@ -710,7 +710,7 @@ export default function TaskManagementSystem() {
     }, 450);
 
     return () => clearTimeout(timer);
-  }, [todos, o Declarations, itClasses, financeItems, pushSubscriptions, roomId]);
+  }, [todos, ouslData, itClasses, financeItems, pushSubscriptions, roomId]);
 
   // Real-time Firestore listener
   useEffect(() => {
@@ -1050,7 +1050,7 @@ export default function TaskManagementSystem() {
     try {
       const systemPrompt = buildSystemContext({
         todos,
-        o Declarations: allEvaluatedSubjects,
+        ouslData: allEvaluatedSubjects,
         itClasses,
         financeItems,
       });
