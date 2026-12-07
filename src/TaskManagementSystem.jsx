@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getFirestore, doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
 import {
   CheckCircle2,
   Circle,
@@ -10,6 +12,13 @@ import {
   CalendarDays,
   RotateCcw,
   Download,
+  Upload,
+  Cloud,
+  CloudOff,
+  Copy,
+  ArrowUpFromLine,
+  ArrowDownToLine,
+  KeyRound,
   Sparkles,
   Award,
   Clock,
@@ -31,7 +40,14 @@ import {
   X,
   Check,
   RefreshCw,
-  Building2
+  Building2,
+  Calculator,
+  UsersRound,
+  MessageSquareWarning,
+  ClipboardCheck,
+  FileText,
+  ShieldAlert,
+  ShieldCheck
 } from 'lucide-react';
 
 // --- CONSTANTS & METADATA ---
@@ -97,6 +113,12 @@ const INITIAL_SUBJECTS = [
     name: 'Software Engineering Concepts',
     examDate: '2026-07-18',
     enabledComponents: ['lecture', 'lab1', 'lab2', 'cat1', 'cat2', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 72, cat2: 68, catCount: 2,
+      oq1: 80, oq2: 75, oqCount: 2,
+      mpMark: 78,
+      lab1: 65, lab2: 70, lab3: 0, lab4: 0, labCount: 2,
+    },
     statuses: {
       lecture: 'Done',
       lab1: 'Done',
@@ -117,6 +139,12 @@ const INITIAL_SUBJECTS = [
     name: 'Data Structures & Algorithms',
     examDate: '2026-07-22',
     enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'lab4', 'cat1', 'cat2', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 58, cat2: 62, catCount: 2,
+      oq1: 70, oq2: 65, oqCount: 2,
+      mpMark: 0,
+      lab1: 35, lab2: 38, lab3: 32, lab4: 30, labCount: 4,
+    },
     statuses: {
       lecture: 'Done',
       lab1: 'Done',
@@ -138,6 +166,12 @@ const INITIAL_SUBJECTS = [
     name: 'Mathematics for Computing',
     examDate: '2026-07-26',
     enabledComponents: ['lecture', 'cat1', 'cat2', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 64, cat2: 70, catCount: 2,
+      oq1: 75, oq2: 80, oqCount: 2,
+      mpMark: 0,
+      lab1: 100, lab2: 100, lab3: 0, lab4: 0, labCount: 2,
+    },
     statuses: {
       lecture: 'In Progress',
       cat1: 'Done',
@@ -155,6 +189,12 @@ const INITIAL_SUBJECTS = [
     name: 'Economics & Marketing for Engineers',
     examDate: '2026-07-30',
     enabledComponents: ['lecture', 'cat1', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 82, cat2: 0, catCount: 1,
+      oq1: 85, oq2: 0, oqCount: 1,
+      mpMark: 0,
+      lab1: 100, lab2: 100, lab3: 0, lab4: 0, labCount: 2,
+    },
     statuses: {
       lecture: 'Done',
       cat1: 'Done',
@@ -173,6 +213,12 @@ const INITIAL_SUBJECTS = [
     name: 'Artificial Intelligence & Machine Learning',
     examDate: '2026-12-19',
     enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'cat1', 'cat2', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 76, cat2: 81, catCount: 2,
+      oq1: 85, oq2: 90, oqCount: 2,
+      mpMark: 84,
+      lab1: 55, lab2: 60, lab3: 58, lab4: 0, labCount: 3,
+    },
     statuses: {
       lecture: 'Done',
       lab1: 'Done',
@@ -194,6 +240,12 @@ const INITIAL_SUBJECTS = [
     name: 'Database Management Systems',
     examDate: '2026-12-22',
     enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'lab4', 'cat1', 'cat2', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 68, cat2: 74, catCount: 2,
+      oq1: 78, oq2: 80, oqCount: 2,
+      mpMark: 76,
+      lab1: 42, lab2: 45, lab3: 40, lab4: 44, labCount: 4,
+    },
     statuses: {
       lecture: 'Done',
       lab1: 'Done',
@@ -216,6 +268,12 @@ const INITIAL_SUBJECTS = [
     name: 'Web Technologies & OOP',
     examDate: '2026-12-27',
     enabledComponents: ['lecture', 'lab1', 'lab2', 'lab3', 'cat1', 'assessment', 'miniProject', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 62, cat2: 0, catCount: 1,
+      oq1: 72, oq2: 0, oqCount: 1,
+      mpMark: 65,
+      lab1: 30, lab2: 28, lab3: 25, lab4: 0, labCount: 3,
+    },
     statuses: {
       lecture: 'Done',
       lab1: 'Done',
@@ -236,6 +294,12 @@ const INITIAL_SUBJECTS = [
     name: 'Computer Networks & Security',
     examDate: '2026-12-30',
     enabledComponents: ['lecture', 'lab1', 'lab2', 'cat1', 'cat2', 'assessment', 'onlineQuiz', 'mockTest', 'finalExam'],
+    marks: {
+      cat1: 55, cat2: 60, catCount: 2,
+      oq1: 68, oq2: 70, oqCount: 2,
+      mpMark: 0,
+      lab1: 48, lab2: 52, lab3: 0, lab4: 0, labCount: 2,
+    },
     statuses: {
       lecture: 'Done',
       lab1: 'Done',
@@ -250,123 +314,166 @@ const INITIAL_SUBJECTS = [
   },
 ];
 
+// --- PART-TIME IT CLASS INITIAL DATA (SAT & SUN: G6-7 6:00-7:00 PM | G8-9 7:00-8:30 PM) ---
+const INITIAL_IT_STUDENTS = [
+  { id: 'st-1', name: 'A. R. Ahamed', grade: 'Grade 6', batch: 'Batch A (6:00 - 7:00 PM)', parentPhone: '077-3412890', attendanceSat: true, attendanceSun: true, examScore: 84, taskStatus: 'Completed', behaviorNote: 'Active in Scratch & MS Paint practicals' },
+  { id: 'st-2', name: 'K. Fathima Zahra', grade: 'Grade 7', batch: 'Batch A (6:00 - 7:00 PM)', parentPhone: '071-5590231', attendanceSat: true, attendanceSun: false, examScore: 76, taskStatus: 'In Progress', behaviorNote: 'Missed Sunday class due to family event' },
+  { id: 'st-3', name: 'M. S. Thashreef', grade: 'Grade 6', batch: 'Batch A (6:00 - 7:00 PM)', parentPhone: '076-8821340', attendanceSat: true, attendanceSun: true, examScore: 62, taskStatus: 'Pending', behaviorNote: 'Needs extra typing & file management practice' },
+  { id: 'st-4', name: 'R. Nitharsan', grade: 'Grade 8', batch: 'Batch B (7:00 - 8:30 PM)', parentPhone: '077-9910452', attendanceSat: true, attendanceSun: true, examScore: 88, taskStatus: 'Completed', behaviorNote: 'Strong in HTML/CSS & Python basics' },
+  { id: 'st-5', name: 'S. Ayesha Banu', grade: 'Grade 9', batch: 'Batch B (7:00 - 8:30 PM)', parentPhone: '075-4412908', attendanceSat: true, attendanceSun: true, examScore: 91, taskStatus: 'Completed', behaviorNote: 'Top scorer in O/L ICT foundation mock test' },
+  { id: 'st-6', name: 'M. I. Hamzah', grade: 'Grade 9', batch: 'Batch B (7:00 - 8:30 PM)', parentPhone: '071-2239871', attendanceSat: false, attendanceSun: true, examScore: 54, taskStatus: 'Pending', behaviorNote: 'Late homework submission; parent informed' },
+];
+
+const INITIAL_IT_TASKS = [
+  { id: 'itt-1', batch: 'Batch A (6:00 - 7:00 PM)', grade: 'Grade 6 & 7', title: 'MS Word Formatting & Poster Practical Worksheet', dueDate: 'Saturday 6:00 PM', status: 'Pending' },
+  { id: 'itt-2', batch: 'Batch A (6:00 - 7:00 PM)', grade: 'Grade 6 & 7', title: 'Monthly Computer Hardware & OS Quiz (25 Marks)', dueDate: 'Sunday 6:30 PM', status: 'In Progress' },
+  { id: 'itt-3', batch: 'Batch B (7:00 - 8:30 PM)', grade: 'Grade 8 & 9', title: 'HTML Web Page & Flowchart Assignment #04', dueDate: 'Saturday 7:00 PM', status: 'Pending' },
+  { id: 'itt-4', batch: 'Batch B (7:00 - 8:30 PM)', grade: 'Grade 8 & 9', title: 'Term Practical Exam: Python & Number Systems', dueDate: 'Sunday 7:30 PM', status: 'Completed' },
+];
+
+const INITIAL_IT_COMPLAINTS = [
+  { id: 'itc-1', studentName: 'M. I. Hamzah', grade: 'Grade 9', date: '2026-12-06', issue: 'Using phone during Python lab session & incomplete flowchart homework', actionTaken: 'Spoke with parent via call; agreed on weekly progress check', status: 'Open' },
+  { id: 'itc-2', studentName: 'M. S. Thashreef', grade: 'Grade 6', date: '2026-11-30', issue: 'Disturbing adjacent PC student during typing test', actionTaken: 'Changed seating row; improved focus in next class', status: 'Resolved' },
+];
+
+// --- HELPER: OUSL ELIGIBILITY & STRENGTH CALCULATOR ---
+const calculateOuslEligibility = (sub) => {
+  const m = sub.marks || {};
+  const catTotal = (Number(m.cat1) || 0) + (Number(m.cat2) || 0);
+  const catCount = Number(m.catCount) || 0;
+  const catScore = (catTotal * catCount) / 100;
+
+  const oqTotal = (Number(m.oq1) || 0) + (Number(m.oq2) || 0);
+  const oqCount = Number(m.oqCount) || 0;
+  const oqScore = (oqTotal * oqCount) / 100;
+
+  const mpScore = (Number(m.mpMark) || 0) * 0.3;
+
+  const labTotal = (Number(m.lab1) || 0) + (Number(m.lab2) || 0) + (Number(m.lab3) || 0) + (Number(m.lab4) || 0);
+  const labCount = Number(m.labCount) || 0;
+  const labScore = (labTotal * labCount) / 100;
+
+  const labGatePassed = labScore >= 40;
+  const totalX = Number((catScore + oqScore + mpScore + labScore).toFixed(2));
+  const isOverallEligible = labGatePassed && totalX >= 40;
+
+  // Subject Strength Percentage (capped 0-100 based on X + completion)
+  const completedTasks = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
+  const taskPct = sub.enabledComponents.length ? (completedTasks / sub.enabledComponents.length) * 100 : 0;
+  const normalizedX = Math.min(100, Math.max(0, totalX));
+  const strengthPct = Math.round(normalizedX * 0.65 + taskPct * 0.35);
+
+  let strengthLabel = 'Weak — Needs Focus';
+  let strengthColor = 'bg-rose-500';
+  let strengthText = 'text-rose-700';
+  if (strengthPct >= 70 && labGatePassed) {
+    strengthLabel = 'Strong — Exam Ready';
+    strengthColor = 'bg-emerald-500';
+    strengthText = 'text-emerald-700';
+  } else if (strengthPct >= 45 && labGatePassed) {
+    strengthLabel = 'Moderate — Push Further';
+    strengthColor = 'bg-amber-500';
+    strengthText = 'text-amber-700';
+  }
+
+  return {
+    catScore: Number(catScore.toFixed(2)),
+    oqScore: Number(oqScore.toFixed(2)),
+    mpScore: Number(mpScore.toFixed(2)),
+    labScore: Number(labScore.toFixed(2)),
+    labGatePassed,
+    totalX,
+    isOverallEligible,
+    strengthPct,
+    strengthLabel,
+    strengthColor,
+    strengthText,
+  };
+};
+
 const INITIAL_WORK_TASKS = [
   {
     id: 'wk-1',
-    title: 'Morning Branch Huddle & Recovery Target Review',
+    title: 'Branch Morning Briefing & Daily Recovery Target Review',
     category: 'Work Meeting',
     clientOrRef: 'Branch Manager & Recovery Team',
-    locationOrContact: 'Muttur Branch Boardroom',
+    locationOrContact: 'Muttur Main Branch',
     priority: 'High',
-    dueDate: '2026-12-07 08:30 AM',
-    status: 'Pending',
-    notes: 'Review overdue bucket list & weekly gold-loan disbursement target.',
+    dueDate: 'Today 9:00 AM',
+    status: 'Completed',
+    notes: 'Reviewed weekly micro-finance & leasing collection targets.',
   },
   {
     id: 'wk-2',
-    title: 'Field Recovery Visit - Arrears Account #GL-4082',
+    title: 'Field Visit: SME Business Loan Verification & Docs',
     category: 'Customer Visit',
-    clientOrRef: 'Mr. M. Razik (Gold Loan / Lease)',
-    locationOrContact: 'Periyapalam, Muttur • 077-4521890',
+    clientOrRef: 'Mr. M. R. Farook (#LN-4821)',
+    locationOrContact: 'Kinniya Road • 077-4521890',
     priority: 'Urgent',
-    dueDate: '2026-12-07 10:30 AM',
+    dueDate: 'Today 11:30 AM',
     status: 'Pending',
-    notes: 'Collect 2 overdue installments or sign rescheduled promise-to-pay.',
+    notes: 'Verify shop inventory, guarantor NIC copies & sign facility agreement.',
   },
   {
     id: 'wk-3',
-    title: 'Payment Reminder Call - Pawning Renewal Due',
+    title: 'Overdue Installment Reminder & Promise-to-Pay Call',
     category: 'Call Follow-up',
-    clientOrRef: 'Mrs. S. Fathima (#PW-9914)',
+    clientOrRef: 'Mrs. S. Kavitha (#LS-1904)',
     locationOrContact: '071-8834120',
-    priority: 'High',
-    dueDate: '2026-12-07 11:45 AM',
+    priority: 'Urgent',
+    dueDate: 'Today 2:30 PM',
     status: 'In Progress',
-    notes: 'Called once; promised to visit branch before 2:00 PM today.',
+    notes: 'Customer requested 2-day grace period; confirm payment slip before 4 PM.',
   },
   {
     id: 'wk-4',
-    title: 'Update Daily Recovery Log & CRM Field Notes',
+    title: 'Upload Daily Collection Sheet & CRM Field Remarks',
     category: 'Branch/System Update',
-    clientOrRef: 'Core Finance ERP / Excel MIS',
-    locationOrContact: 'Branch Terminal #04',
+    clientOrRef: 'Core Finance ERP Portal',
+    locationOrContact: 'Branch System',
     priority: 'Normal',
-    dueDate: '2026-12-07 04:45 PM',
+    dueDate: 'Today 4:45 PM',
     status: 'Pending',
-    notes: 'Sync all customer visit photos, receipts, and call remarks before EOD.',
-  },
-  {
-    id: 'wk-5',
-    title: 'New Business / Gold Loan Valuation Visit',
-    category: 'Customer Visit',
-    clientOrRef: 'Mr. K. Thushyanthan (SME Client)',
-    locationOrContact: 'Town Center • 076-9012345',
-    priority: 'High',
-    dueDate: '2026-12-08 02:00 PM',
-    status: 'Pending',
-    notes: 'Verify NIC, billing proof, and explain quick-disbursement scheme.',
-  },
-  {
-    id: 'wk-6',
-    title: '30-Day Arrears Bucket Call Follow-up (8 Clients)',
-    category: 'Call Follow-up',
-    clientOrRef: 'Batch List #DEC-W1',
-    locationOrContact: 'Branch Desk',
-    priority: 'Urgent',
-    dueDate: '2026-12-07 03:00 PM',
-    status: 'Completed',
-    notes: '6 customers confirmed payment by Tuesday; 2 flagged for field visit.',
+    notes: 'Update all customer visit outcomes before evening closing.',
   },
 ];
 
 const INITIAL_DAILY_HABITS = [
-  { id: 'dh-1', title: 'Early Wakeup', time: '5:30 AM', checks: [true, true, true, false, true, false, false] },
-  { id: 'dh-2', title: 'Drink Water (3L Hydration)', time: 'All Day', checks: [true, true, true, true, true, false, false] },
-  { id: 'dh-3', title: 'Pray / Spiritual Mindfulness', time: '6:00 AM', checks: [true, true, true, true, false, false, false] },
-  { id: 'dh-4', title: 'Exercise / Workout (30 Mins)', time: '6:30 AM', checks: [false, true, false, true, false, false, false] },
-  { id: 'dh-5', title: 'Office Prep & On-Time Commute', time: '7:45 AM', checks: [true, true, true, true, true, false, false] },
-  { id: 'dh-6', title: 'Evening OUSL Lecture / Lab Study', time: '7:30 PM', checks: [true, true, true, false, true, false, false] },
-  { id: 'dh-7', title: 'Code / Mini Project Practice', time: '9:00 PM', checks: [false, true, true, true, false, false, false] },
-  { id: 'dh-8', title: 'Plan Next Day Work & Study', time: '10:15 PM', checks: [true, true, false, true, false, false, false] },
+  { id: 'dh-1', title: 'Early Wakeup (5:15 AM) & Fajr / Morning Prayer', time: '05:15 AM', checks: [true, true, true, true, true, false, false] },
+  { id: 'dh-2', title: 'Drink 3L Water & Healthy Hydration', time: 'All Day', checks: [true, true, true, false, true, false, false] },
+  { id: 'dh-3', title: 'Morning Exercise / Stretching (25 Mins)', time: '06:00 AM', checks: [true, false, true, true, false, false, false] },
+  { id: 'dh-4', title: 'Finance Branch Work & Field Follow-ups', time: '08:30 AM', checks: [false, true, true, true, true, false, false] },
+  { id: 'dh-5', title: 'OUSL Evening Lecture / Coding & Lab Study (2 Hrs)', time: '08:45 PM', checks: [true, true, false, true, true, false, false] },
+  { id: 'dh-6', title: 'Digital Detox & Sleep Before 11:15 PM', time: '11:15 PM', checks: [true, true, true, false, false, false, false] },
 ];
 
 const INITIAL_WEEKLY_TODO = {
   Sunday: [
-    { id: 'w-sun-1', text: 'Attend OUSL Weekend Day School / Lab', done: true },
-    { id: 'w-sun-2', text: 'Complete TMA / Assessment draft', done: false },
-    { id: 'w-sun-3', text: 'Review personal budget & savings', done: true },
-    { id: 'w-sun-4', text: 'Plan Monday customer visit route', done: false },
+    { id: 'w-sun-1', text: 'Plan OUSL week & sync Moodle deadlines', done: true },
+    { id: 'w-sun-2', text: 'Prepare IT Class worksheets (G6–9)', done: true },
   ],
   Monday: [
-    { id: 'w-mon-1', text: 'Morning branch meeting & target check', done: true },
-    { id: 'w-mon-2', text: 'Follow up weekend overdue accounts', done: true },
-    { id: 'w-mon-3', text: 'Revise DSA / AI lecture notes (1 hr)', done: false },
-    { id: 'w-mon-4', text: 'Update CRM daily log before 5 PM', done: false },
+    { id: 'w-mon-1', text: 'Submit branch weekly recovery pipeline', done: true },
+    { id: 'w-mon-2', text: 'Complete DSA Lab 3 code & report', done: false },
   ],
   Tuesday: [
-    { id: 'w-tue-1', text: 'Field customer visits (Morning slot)', done: true },
-    { id: 'w-tue-2', text: 'Submit online quiz on OUSL Moodle', done: true },
-    { id: 'w-tue-3', text: 'Call 10 pawning renewal customers', done: false },
+    { id: 'w-tue-1', text: 'Customer field visit: 3 pending loan files', done: false },
+    { id: 'w-tue-2', text: 'Revise AI & ML lecture slides', done: false },
   ],
   Wednesday: [
-    { id: 'w-wed-1', text: 'Mid-week recovery status report', done: true },
-    { id: 'w-wed-2', text: 'Work on Mini Project backend APIs', done: false },
-    { id: 'w-wed-3', text: 'Organize branch & study documents', done: false },
+    { id: 'w-wed-1', text: 'Mid-week call follow-up for arrears', done: false },
+    { id: 'w-wed-2', text: 'Attempt OUSL Online Quiz before deadline', done: false },
   ],
   Thursday: [
-    { id: 'w-thu-1', text: 'Customer follow-up calls (Bucket 1)', done: false },
-    { id: 'w-thu-2', text: 'Practice CAT / Past paper questions', done: true },
-    { id: 'w-thu-3', text: 'Clear pending work emails & updates', done: true },
+    { id: 'w-thu-1', text: 'Update DBMS mini project ER diagram', done: false },
   ],
   Friday: [
-    { id: 'w-fri-1', text: 'Weekly branch closing & MIS update', done: false },
-    { id: 'w-fri-2', text: 'Complete Lab sheet exercises', done: false },
-    { id: 'w-fri-3', text: 'Backup project code to GitHub', done: true },
+    { id: 'w-fri-1', text: 'Close weekly finance branch CRM updates', done: false },
+    { id: 'w-fri-2', text: 'Practice past paper for CAT 2', done: false },
   ],
   Saturday: [
-    { id: 'w-sat-1', text: 'Half-day branch / field recovery drive', done: false },
-    { id: 'w-sat-2', text: 'Mock test timed practice (2 hrs)', done: false },
-    { id: 'w-sat-3', text: 'Rest & family time', done: true },
+    { id: 'w-sat-1', text: 'Conduct Weekend IT Classes (6:00–8:30 PM)', done: false },
+    { id: 'w-sat-2', text: 'Attend OUSL practical lab / day school', done: false },
   ],
 };
 
@@ -581,6 +688,38 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
+  // Firebase Cloud Sync & Backup Refs/State
+  const fileInputRef = useRef(null);
+  const dbRef = useRef(null);
+  const isRemoteUpdateRef = useRef(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('offline'); // 'offline' | 'connecting' | 'synced' | 'syncing' | 'error'
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const [syncErrorMsg, setSyncErrorMsg] = useState('');
+  const [syncRoomId, setSyncRoomId] = useState(() => {
+    try {
+      return localStorage.getItem('ousl_fin_sync_room') || 'ousl-finance-personal-os';
+    } catch {
+      return 'ousl-finance-personal-os';
+    }
+  });
+  const [savedFirebaseConfig, setSavedFirebaseConfig] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ousl_fin_fb_config');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [roomInputText, setRoomInputText] = useState(syncRoomId);
+  const [configInputText, setConfigInputText] = useState(() => {
+    try {
+      return localStorage.getItem('ousl_fin_fb_config') || '';
+    } catch {
+      return '';
+    }
+  });
+
   // Persistent state loader
   const loadState = (key, fallback) => {
     try {
@@ -594,7 +733,24 @@ export default function App() {
   const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
   const [selectedSemester, setSelectedSemester] = useState(2); // Default to active Sem 2
   const [configuringSubjectId, setConfiguringSubjectId] = useState(null);
+  const [calculatorSubjectId, setCalculatorSubjectId] = useState(null);
   const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
+
+  // Part-Time IT Class State (Sat & Sun 6:00 PM - 8:30 PM)
+  const [itStudents, setItStudents] = useState(() => loadState('ousl_fin_it_students_v1', INITIAL_IT_STUDENTS));
+  const [itTasks, setItTasks] = useState(() => loadState('ousl_fin_it_tasks_v1', INITIAL_IT_TASKS));
+  const [itComplaints, setItComplaints] = useState(() => loadState('ousl_fin_it_complaints_v1', INITIAL_IT_COMPLAINTS));
+  const [itBatchFilter, setItBatchFilter] = useState('All');
+  const [newItStudentName, setNewItStudentName] = useState('');
+  const [newItStudentGrade, setNewItStudentGrade] = useState('Grade 6');
+  const [newItStudentPhone, setNewItStudentPhone] = useState('');
+  const [newItTaskTitle, setNewItTaskTitle] = useState('');
+  const [newItTaskBatch, setNewItTaskBatch] = useState('Batch A (6:00 - 7:00 PM)');
+  const [newItTaskDue, setNewItTaskDue] = useState('Saturday 6:00 PM');
+  const [newComplaintStudent, setNewComplaintStudent] = useState('');
+  const [newComplaintGrade, setNewComplaintGrade] = useState('Grade 8');
+  const [newComplaintIssue, setNewComplaintIssue] = useState('');
+  const [newComplaintAction, setNewComplaintAction] = useState('');
 
   // New Subject Form State
   const [newSubCode, setNewSubCode] = useState('');
@@ -638,6 +794,9 @@ export default function App() {
 
   // Save to localStorage
   useEffect(() => localStorage.setItem('ousl_fin_subjects_v2', JSON.stringify(subjects)), [subjects]);
+  useEffect(() => localStorage.setItem('ousl_fin_it_students_v1', JSON.stringify(itStudents)), [itStudents]);
+  useEffect(() => localStorage.setItem('ousl_fin_it_tasks_v1', JSON.stringify(itTasks)), [itTasks]);
+  useEffect(() => localStorage.setItem('ousl_fin_it_complaints_v1', JSON.stringify(itComplaints)), [itComplaints]);
   useEffect(() => localStorage.setItem('ousl_fin_work_v2', JSON.stringify(workTasks)), [workTasks]);
   useEffect(() => localStorage.setItem('ousl_fin_daily_v2', JSON.stringify(dailyHabits)), [dailyHabits]);
   useEffect(() => localStorage.setItem('ousl_fin_weekly_v2', JSON.stringify(weeklyTodo)), [weeklyTodo]);
@@ -646,6 +805,211 @@ export default function App() {
   useEffect(() => localStorage.setItem('ousl_fin_quarterly_v2', JSON.stringify(quarterlyTasks)), [quarterlyTasks]);
   useEffect(() => localStorage.setItem('ousl_fin_semi_v2', JSON.stringify(semiAnnualTasks)), [semiAnnualTasks]);
   useEffect(() => localStorage.setItem('ousl_fin_annual_v2', JSON.stringify(annuallyTasks)), [annuallyTasks]);
+
+  // --- FIREBASE FIRESTORE REAL-TIME SYNC ---
+  const pushLocalStateToFirestore = async (dbInstance, room, silent = true) => {
+    if (!dbInstance || !room) return;
+    try {
+      setSyncStatus('syncing');
+      const docRef = doc(dbInstance, 'task_os_rooms', room);
+      await setDoc(
+        docRef,
+        {
+          updatedAt: new Date().toISOString(),
+          subjects,
+          itStudents,
+          itTasks,
+          itComplaints,
+          workTasks,
+          dailyHabits,
+          weeklyTodo,
+          everydayHabits,
+          monthlyTasks,
+          quarterlyTasks,
+          semiAnnualTasks,
+          annuallyTasks,
+        },
+        { merge: true }
+      );
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      if (!silent) showToast('Pushed local data to Cloud!');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
+    }
+  };
+
+  useEffect(() => {
+    if (!savedFirebaseConfig || !syncRoomId) {
+      setSyncStatus('offline');
+      return;
+    }
+    let unsubscribe = () => {};
+    try {
+      setSyncStatus('connecting');
+      setSyncErrorMsg('');
+      const appName = `task-os-${savedFirebaseConfig.projectId || 'default'}`;
+      const existing = getApps().find((a) => a.name === appName);
+      const fbApp = existing ? getApp(appName) : initializeApp(savedFirebaseConfig, appName);
+      const db = getFirestore(fbApp);
+      dbRef.current = db;
+
+      const docRef = doc(db, 'task_os_rooms', syncRoomId);
+      unsubscribe = onSnapshot(
+        docRef,
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            isRemoteUpdateRef.current = true;
+            if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+            if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+            if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+            if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+            if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+            if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+            if (data.weeklyTodo && typeof data.weeklyTodo === 'object') setWeeklyTodo(data.weeklyTodo);
+            if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+            if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+            if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+            if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+            if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+            setSyncStatus('synced');
+            setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            setTimeout(() => {
+              isRemoteUpdateRef.current = false;
+            }, 350);
+          } else {
+            pushLocalStateToFirestore(db, syncRoomId, true);
+          }
+        },
+        (err) => {
+          setSyncStatus('error');
+          setSyncErrorMsg(err?.message || 'Firestore listener error. Check Firestore rules.');
+        }
+      );
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Invalid Firebase configuration.');
+    }
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [savedFirebaseConfig, syncRoomId]);
+
+  // Debounced auto-push on local state changes
+  useEffect(() => {
+    if (!dbRef.current || !savedFirebaseConfig || isRemoteUpdateRef.current) return;
+    const timer = setTimeout(() => {
+      pushLocalStateToFirestore(dbRef.current, syncRoomId, true);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    subjects,
+    itStudents,
+    itTasks,
+    itComplaints,
+    workTasks,
+    dailyHabits,
+    weeklyTodo,
+    everydayHabits,
+    monthlyTasks,
+    quarterlyTasks,
+    semiAnnualTasks,
+    annuallyTasks,
+  ]);
+
+  const handleSaveCloudConfig = (e) => {
+    e.preventDefault();
+    setSyncErrorMsg('');
+    const cleanedRoom = roomInputText.trim() || 'ousl-finance-personal-os';
+    try {
+      // Allow pasting raw JS object literal or strict JSON
+      const raw = configInputText.trim();
+      const jsonNormalized = raw
+        .replace(/const\s+\w+\s*=\s*/g, '')
+        .replace(/;+\s*$/g, '')
+        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+        .replace(/'/g, '"');
+      const parsed = JSON.parse(jsonNormalized);
+      if (!parsed.apiKey || !parsed.projectId) {
+        throw new Error('Config must include at least apiKey and projectId.');
+      }
+      localStorage.setItem('ousl_fin_fb_config', JSON.stringify(parsed));
+      localStorage.setItem('ousl_fin_sync_room', cleanedRoom);
+      setSyncRoomId(cleanedRoom);
+      setSavedFirebaseConfig(parsed);
+      setSyncModalOpen(false);
+      showToast('Connected to Firebase Cloud Sync!');
+    } catch (err) {
+      setSyncErrorMsg(`Could not parse Firebase config: ${err.message}`);
+    }
+  };
+
+  const handleForcePullFromCloud = async () => {
+    if (!dbRef.current || !syncRoomId) return;
+    try {
+      setSyncStatus('syncing');
+      const docRef = doc(dbRef.current, 'task_os_rooms', syncRoomId);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        const data = snap.data();
+        isRemoteUpdateRef.current = true;
+        if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+        if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+        if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+        if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+        if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+        if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+        if (data.weeklyTodo) setWeeklyTodo(data.weeklyTodo);
+        if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+        if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+        if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+        if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+        if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+        setSyncStatus('synced');
+        showToast('Pulled latest tasks from Cloud!');
+        setTimeout(() => {
+          isRemoteUpdateRef.current = false;
+        }, 350);
+      } else {
+        setSyncStatus('synced');
+        showToast('No cloud document found yet for this Room ID.');
+      }
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Pull failed');
+    }
+  };
+
+  const handleImportJSON = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+        if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+        if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+        if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+        if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+        if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+        if (data.weeklyTodo) setWeeklyTodo(data.weeklyTodo);
+        if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+        if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+        if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+        if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+        if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+        showToast('Backup restored successfully!');
+      } catch {
+        showToast('Invalid JSON backup file.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -675,6 +1039,14 @@ export default function App() {
       if (sub.statuses.finalExam === 'Done') finalExamsReady += 1;
     });
     const semPct = semTotalComponents === 0 ? 0 : Math.round((semDoneComponents / semTotalComponents) * 100);
+    const eligibleSubjectsCount = semSubjects.filter((s) => calculateOuslEligibility(s).isOverallEligible).length;
+
+    // IT Class Metrics
+    const itTotalStudents = itStudents.length;
+    const itSatPresent = itStudents.filter((s) => s.attendanceSat).length;
+    const itSunPresent = itStudents.filter((s) => s.attendanceSun).length;
+    const itAvgExam = itTotalStudents === 0 ? 0 : Math.round(itStudents.reduce((acc, s) => acc + (Number(s.examScore) || 0), 0) / itTotalStudents);
+    const itOpenComplaints = itComplaints.filter((c) => c.status === 'Open').length;
 
     // 3. Finance Work Metrics
     const workTotal = workTasks.length;
@@ -714,6 +1086,12 @@ export default function App() {
       semDoneComponents,
       semPct,
       finalExamsReady,
+      eligibleSubjectsCount,
+      itTotalStudents,
+      itSatPresent,
+      itSunPresent,
+      itAvgExam,
+      itOpenComplaints,
       workTotal,
       workCompleted,
       workPending,
@@ -731,12 +1109,104 @@ export default function App() {
       annualTotal,
       annualDone,
     };
-  }, [dailyHabits, subjects, selectedSemester, workTasks, weeklyTodo, everydayHabits, monthlyTasks, quarterlyTasks, semiAnnualTasks, annuallyTasks]);
+  }, [dailyHabits, subjects, selectedSemester, itStudents, itComplaints, workTasks, weeklyTodo, everydayHabits, monthlyTasks, quarterlyTasks, semiAnnualTasks, annuallyTasks]);
 
   const currentDayIndex = new Date().getDay();
   const currentDayName = FULL_DAYS[currentDayIndex];
 
   // --- ACADEMIC HANDLERS ---
+  const handleUpdateSubjectMark = (subjectId, field, value) => {
+    const numVal = value === '' ? 0 : Math.max(0, Number(value));
+    setSubjects((prev) =>
+      prev.map((sub) =>
+        sub.id === subjectId
+          ? {
+              ...sub,
+              marks: {
+                ...(sub.marks || {}),
+                [field]: numVal,
+              },
+            }
+          : sub
+      )
+    );
+  };
+
+  // --- IT CLASS HANDLERS ---
+  const handleAddItStudent = (e) => {
+    e.preventDefault();
+    if (!newItStudentName.trim()) return;
+    const isJunior = newItStudentGrade === 'Grade 6' || newItStudentGrade === 'Grade 7';
+    const created = {
+      id: `st-${Date.now()}`,
+      name: newItStudentName.trim(),
+      grade: newItStudentGrade,
+      batch: isJunior ? 'Batch A (6:00 - 7:00 PM)' : 'Batch B (7:00 - 8:30 PM)',
+      parentPhone: newItStudentPhone.trim() || 'Not provided',
+      attendanceSat: true,
+      attendanceSun: true,
+      examScore: 0,
+      taskStatus: 'Pending',
+      behaviorNote: 'New student enrolled',
+    };
+    setItStudents((prev) => [...prev, created]);
+    setNewItStudentName('');
+    setNewItStudentPhone('');
+    showToast(`Added ${created.name} (${created.grade})!`);
+  };
+
+  const toggleItAttendance = (id, dayField) => {
+    setItStudents((prev) =>
+      prev.map((st) => (st.id === id ? { ...st, [dayField]: !st[dayField] } : st))
+    );
+  };
+
+  const updateItStudentField = (id, field, val) => {
+    setItStudents((prev) =>
+      prev.map((st) => (st.id === id ? { ...st, [field]: val } : st))
+    );
+  };
+
+  const handleAddItTask = (e) => {
+    e.preventDefault();
+    if (!newItTaskTitle.trim()) return;
+    const gradeLabel = newItTaskBatch.includes('Batch A') ? 'Grade 6 & 7' : 'Grade 8 & 9';
+    setItTasks((prev) => [
+      {
+        id: `itt-${Date.now()}`,
+        batch: newItTaskBatch,
+        grade: gradeLabel,
+        title: newItTaskTitle.trim(),
+        dueDate: newItTaskDue.trim() || 'Weekend Class',
+        status: 'Pending',
+      },
+      ...prev,
+    ]);
+    setNewItTaskTitle('');
+    showToast('IT Class task added!');
+  };
+
+  const handleAddItComplaint = (e) => {
+    e.preventDefault();
+    if (!newComplaintStudent.trim() || !newComplaintIssue.trim()) return;
+    setItComplaints((prev) => [
+      {
+        id: `itc-${Date.now()}`,
+        studentName: newComplaintStudent.trim(),
+        grade: newComplaintGrade,
+        date: new Date().toISOString().slice(0, 10),
+        issue: newComplaintIssue.trim(),
+        actionTaken: newComplaintAction.trim() || 'Under observation',
+        status: 'Open',
+      },
+      ...prev,
+    ]);
+    setNewComplaintStudent('');
+    setNewComplaintIssue('');
+    setNewComplaintAction('');
+    showToast('Student complaint logged!');
+  };
+
   const cycleComponentStatus = (subjectId, componentKey) => {
     setSubjects((prev) =>
       prev.map((sub) => {
@@ -802,6 +1272,12 @@ export default function App() {
       name: newSubName.trim(),
       examDate: newSubExamDate || '2026-12-30',
       enabledComponents: ordered,
+      marks: {
+        cat1: 0, cat2: 0, catCount: 2,
+        oq1: 0, oq2: 0, oqCount: 2,
+        mpMark: 0,
+        lab1: 0, lab2: 0, lab3: 0, lab4: 0, labCount: 2,
+      },
       statuses: initialStatuses,
     };
 
@@ -943,6 +1419,9 @@ export default function App() {
     const payload = {
       exportedAt: new Date().toISOString(),
       subjects,
+      itStudents,
+      itTasks,
+      itComplaints,
       workTasks,
       dailyHabits,
       weeklyTodo,
@@ -963,7 +1442,9 @@ export default function App() {
   };
 
   const configuringSubject = subjects.find((s) => s.id === configuringSubjectId);
+  const calculatorSubject = subjects.find((s) => s.id === calculatorSubjectId);
   const filteredWorkTasks = workFilter === 'All' ? workTasks : workTasks.filter((w) => w.category === workFilter);
+  const filteredItStudents = itBatchFilter === 'All' ? itStudents : itStudents.filter((s) => s.batch === itBatchFilter);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-14">
@@ -1175,17 +1656,399 @@ export default function App() {
         </div>
       )}
 
+      {/* OUSL Final Exam Eligibility Calculator Modal */}
+      {calculatorSubject && (() => {
+        const calc = calculateOuslEligibility(calculatorSubject);
+        const m = calculatorSubject.marks || {};
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                    {calculatorSubject.code} • Semester {calculatorSubject.semester}
+                  </span>
+                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <Calculator className="w-5 h-5 text-indigo-600" />
+                    Final Exam Eligibility & Strength Calculator
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{calculatorSubject.name}</p>
+                </div>
+                <button
+                  onClick={() => setCalculatorSubjectId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Formula & Gate Banner */}
+              <div
+                className={`p-4 rounded-2xl border ${
+                  !calc.labGatePassed
+                    ? 'bg-rose-50 border-rose-300 text-rose-900'
+                    : calc.isOverallEligible
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    {!calc.labGatePassed ? (
+                      <ShieldAlert className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <ShieldCheck className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="text-sm font-extrabold">
+                        {!calc.labGatePassed
+                          ? `NOT ELIGIBLE — Lab Component Score (${calc.labScore}) < 40`
+                          : calc.isOverallEligible
+                          ? `ELIGIBLE FOR FINAL EXAM — Total X = ${calc.totalX}`
+                          : `LAB GATE PASSED (${calc.labScore} ≥ 40), NEED MORE MARKS (X = ${calc.totalX} / 40)`}
+                      </p>
+                      <p className="text-xs mt-0.5 opacity-90">
+                        {!calc.labGatePassed
+                          ? 'Rule: (Total Lab Marks × Lab Count / 100) must be ≥ 40 before overall eligibility applies.'
+                          : 'Formula: X = (Total CAT × CAT Count / 100) + (Total OQ × OQ Count / 100) + (MP × 0.3) + (Total Lab × Lab Count / 100)'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/60">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Calculated X</span>
+                    <span className="text-2xl font-extrabold text-slate-900">{calc.totalX}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Marks Input Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* 1. Lab Marks (Gate >= 40) */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">1. Lab Tests (Gate ≥ 40)</span>
+                    <span className={`text-xs font-bold ${calc.labGatePassed ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      Score: {calc.labScore}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={m.labCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'labCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 3</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab3 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab3', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 4</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab4 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab4', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. CAT Marks */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">2. CAT Tests</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.catScore}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="5"
+                        value={m.catCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'catCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.cat1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'cat1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.cat2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'cat2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Online Quiz (OQ) Marks */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">3. Online Quizzes (OQ)</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.oqScore}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={m.oqCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oqCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.oq1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oq1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.oq2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oq2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Mini Project (MP * 0.3) */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">4. Mini Project (MP × 0.3)</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.mpScore}</span>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500">Mini Project Mark (0 - 100)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={m.mpMark ?? 0}
+                      onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'mpMark', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white mt-0.5"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Subject Strength Bar */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-bold text-slate-700">Subject Strength / Weak Analysis:</span>
+                  <span className={`font-extrabold ${calc.strengthText}`}>
+                    {calc.strengthPct}% — {calc.strengthLabel}
+                  </span>
+                </div>
+                <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${calc.strengthColor} transition-all duration-500`}
+                    style={{ width: `${calc.strengthPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <button
+                  onClick={() => setCalculatorSubjectId(null)}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  Save & Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Cloud Sync Settings Modal (Firebase Firestore Real-Time Sync) */}
+      {syncModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Cloud className="w-5 h-5 text-indigo-600" />
+                  Laptop ↔ Redmi 13 Real-Time Cloud Sync
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Paste your Firebase Web App config once on laptop and once on mobile using the same Sync Room ID.
+                </p>
+              </div>
+              <button
+                onClick={() => setSyncModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {syncErrorMsg && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {syncErrorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveCloudConfig} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  1. Shared Sync Room ID (Must match on Laptop & Mobile)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={roomInputText}
+                    onChange={(e) => setRoomInputText(e.target.value)}
+                    placeholder="e.g., ousl-finance-personal-os"
+                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(roomInputText);
+                      showToast('Sync Room ID copied!');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Copy
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  2. Firebase Config Object (from Firebase Console → Project Settings → Your Apps)
+                </label>
+                <textarea
+                  rows={6}
+                  value={configInputText}
+                  onChange={(e) => setConfigInputText(e.target.value)}
+                  placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "your-app.firebaseapp.com",\n  "projectId": "your-app",\n  "storageBucket": "your-app.appspot.com",\n  "messagingSenderId": "123456789",\n  "appId": "1:123456789:web:abcdef"\n}`}
+                  className="w-full p-3 text-xs font-mono rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-slate-50"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Tip: In Firebase Console → Firestore Database → Rules, allow read/write for your room (<code className="font-mono">allow read, write: if true;</code> for personal testing, or restrict to <code className="font-mono">task_os_rooms/&#123;roomId&#125;</code>).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                {savedFirebaseConfig ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => pushLocalStateToFirestore(dbRef.current, syncRoomId, false)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                    >
+                      <ArrowUpFromLine className="w-3.5 h-3.5" /> Push Local → Cloud
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleForcePullFromCloud}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                    >
+                      <ArrowDownToLine className="w-3.5 h-3.5" /> Pull Cloud → Local
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">Currently running in offline localStorage mode</span>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setSyncModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                  >
+                    Save & Connect Sync
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* TOP STICKY HEADER */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between py-3.5 gap-3">
             {/* Brand Identity */}
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-800 to-emerald-600 flex items-center justify-center text-white shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-800 to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
                 <Target className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
                     OUSL SE & Finance Work OS
                   </h1>
@@ -1199,8 +2062,48 @@ export default function App() {
               </div>
             </div>
 
-            {/* Header Actions */}
-            <div className="flex items-center gap-2 self-start md:self-auto">
+            {/* Header Actions & Live Cloud Sync Status */}
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+              {/* Live Cloud Sync Status Button */}
+              <button
+                onClick={() => {
+                  setRoomInputText(syncRoomId);
+                  setSyncModalOpen(true);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                  syncStatus === 'synced'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                    : syncStatus === 'syncing' || syncStatus === 'connecting'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : syncStatus === 'error'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                    : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                }`}
+                title="Configure Real-Time Cloud Sync between Laptop & Mobile"
+              >
+                {syncStatus === 'synced' ? (
+                  <>
+                    <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Live Synced {lastSyncedAt ? `(${lastSyncedAt})` : ''}</span>
+                  </>
+                ) : syncStatus === 'syncing' || syncStatus === 'connecting' ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                    <span>Syncing...</span>
+                  </>
+                ) : syncStatus === 'error' ? (
+                  <>
+                    <CloudOff className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Sync Error — Fix</span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Connect Cloud Sync</span>
+                  </>
+                )}
+              </button>
+
               <button
                 onClick={() => setConfirmResetOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
@@ -1208,23 +2111,41 @@ export default function App() {
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset Week
               </button>
+
               <button
                 onClick={handleExportJSON}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition"
+                title="Download JSON Backup"
               >
                 <Download className="w-3.5 h-3.5" />
-                Backup JSON
+                Export
               </button>
+
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                title="Restore JSON Backup"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Import
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                onChange={handleImportJSON}
+                className="hidden"
+              />
             </div>
           </div>
-
-          {/* 5-TAB NAVIGATION BAR */}
+          {/* 6-TAB NAVIGATION BAR */}
           <nav className="flex overflow-x-auto no-scrollbar gap-1 pt-1">
             {[
               { id: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
-              { id: 'academic', label: 'OUSL Academic Matrix (Sem 1 & 2)', icon: GraduationCap },
-              { id: 'work', label: 'Finance Work & Field CRM', icon: Briefcase },
-              { id: 'daily', label: 'Daily Activity Routine', icon: Sun },
+              { id: 'academic', label: 'OUSL Academic Matrix', icon: GraduationCap },
+              { id: 'work', label: 'Finance Work CRM', icon: Briefcase },
+              { id: 'itclass', label: 'Part-Time IT Class (G6–9)', icon: UsersRound },
+              { id: 'daily', label: 'Daily Routine', icon: Sun },
               { id: 'master', label: 'Master To-Do List', icon: CalendarDays },
             ].map((tab) => {
               const Icon = tab.icon;
@@ -1436,40 +2357,60 @@ export default function App() {
                     const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
                     const pct = total === 0 ? 0 : Math.round((done / total) * 100);
                     const finalStatus = sub.statuses.finalExam || 'Pending';
+                    const elig = calculateOuslEligibility(sub);
 
                     return (
                       <div
                         key={sub.id}
                         onClick={() => setActiveTab('academic')}
-                        className="p-3.5 rounded-xl border border-slate-200/80 hover:border-indigo-300 bg-slate-50/40 hover:bg-indigo-50/20 cursor-pointer transition"
+                        className="p-3.5 rounded-xl border border-slate-200/80 hover:border-indigo-300 bg-slate-50/40 hover:bg-indigo-50/20 cursor-pointer transition space-y-2"
                       >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
                             <span className="text-[10px] font-extrabold text-indigo-600 uppercase mr-2">
                               {sub.code}
                             </span>
                             <span className="text-xs sm:text-sm font-bold text-slate-800">{sub.name}</span>
                           </div>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${
-                              finalStatus === 'Done'
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
-                            }`}
-                          >
-                            Final Exam: {finalStatus} ({sub.examDate})
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded border ${
+                                !elig.labGatePassed
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : elig.isOverallEligible
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {!elig.labGatePassed
+                                ? `Lab < 40 (${elig.labScore})`
+                                : `X=${elig.totalX} (${elig.isOverallEligible ? 'Eligible' : 'Low'})`}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                finalStatus === 'Done'
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              Exam: {sub.examDate}
+                            </span>
+                          </div>
                         </div>
 
+                        {/* Subject Strength Bar */}
                         <div className="flex items-center gap-3">
+                          <span className={`text-[10px] font-bold w-28 shrink-0 ${elig.strengthText}`}>
+                            Strength: {elig.strengthPct}%
+                          </span>
                           <div className="flex-1 h-2 bg-slate-200/70 rounded-full overflow-hidden">
                             <div
-                              className="h-full bg-indigo-600 rounded-full transition-all duration-500"
-                              style={{ width: `${pct}%` }}
+                              className={`h-full ${elig.strengthColor} rounded-full transition-all duration-500`}
+                              style={{ width: `${elig.strengthPct}%` }}
                             />
                           </div>
-                          <span className="text-xs font-extrabold text-slate-700 w-16 text-right">
-                            {done}/{total} ({pct}%)
+                          <span className="text-[11px] font-extrabold text-slate-600 w-14 text-right">
+                            {done}/{total}
                           </span>
                         </div>
                       </div>
@@ -1533,6 +2474,7 @@ export default function App() {
                   const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
                   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
                   const finalDone = sub.statuses.finalExam === 'Done';
+                  const elig = calculateOuslEligibility(sub);
 
                   return (
                     <div
@@ -1547,6 +2489,21 @@ export default function App() {
                               {sub.code}
                             </span>
                             <h3 className="text-base font-bold text-slate-900">{sub.name}</h3>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                                !elig.labGatePassed
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : elig.isOverallEligible
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {!elig.labGatePassed
+                                ? `Not Eligible (Lab ${elig.labScore} < 40)`
+                                : elig.isOverallEligible
+                                ? `Eligible • X = ${elig.totalX}`
+                                : `Pending Marks • X = ${elig.totalX}`}
+                            </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-500">
                             <span className="flex items-center gap-1 font-medium">
@@ -1555,19 +2512,27 @@ export default function App() {
                             </span>
                             <span>•</span>
                             <span>
-                              Completed: <strong className="text-indigo-700">{done} / {total}</strong> tasks ({pct}%)
+                              Tasks: <strong className="text-indigo-700">{done} / {total}</strong> ({pct}%)
                             </span>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 self-start sm:self-center">
+                        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                          <button
+                            onClick={() => setCalculatorSubjectId(sub.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-2xs"
+                            title="Enter CAT, OQ, MP, and Lab marks to check Final Exam Eligibility"
+                          >
+                            <Calculator className="w-3.5 h-3.5" />
+                            Eligibility & Marks
+                          </button>
                           <button
                             onClick={() => setConfiguringSubjectId(sub.id)}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition"
                             title="Customize Labs, CATs, Mini Project for this subject"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
-                            Customize Tasks
+                            Tasks
                           </button>
                           <button
                             onClick={() => deleteSubject(sub.id)}
@@ -1579,12 +2544,20 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Progress Bar */}
-                      <div className="w-full h-1.5 bg-slate-100">
-                        <div
-                          className="h-full bg-gradient-to-r from-indigo-600 to-emerald-500 transition-all duration-500"
-                          style={{ width: `${pct}%` }}
-                        />
+                      {/* Subject Weak / Strength Bar */}
+                      <div className="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-bold text-slate-600">Subject Strength:</span>
+                          <span className={`font-extrabold ${elig.strengthText}`}>
+                            {elig.strengthPct}% ({elig.strengthLabel})
+                          </span>
+                        </div>
+                        <div className="w-full sm:w-64 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${elig.strengthColor} rounded-full transition-all duration-500`}
+                            style={{ width: `${elig.strengthPct}%` }}
+                          />
+                        </div>
                       </div>
 
                       {/* Interactive Component Pills Matrix */}
@@ -1924,7 +2897,371 @@ export default function App() {
         )}
 
         {/* =====================================================================
-            TAB 4: DAILY ACTIVITY ROUTINE
+            TAB 4: PART-TIME IT CLASS MANAGEMENT (SAT & SUN: G6-7 & G8-9)
+           ===================================================================== */}
+        {activeTab === 'itclass' && (
+          <div className="space-y-6">
+            {/* Weekend Schedule Banner & Top KPIs */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    Weekend Part-Time IT Academy (Saturday & Sunday)
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                    6:00 PM – 8:30 PM
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-600">
+                  <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-bold">
+                    Batch A (Grade 6 & 7): 6:00 PM – 7:00 PM (1 Hr)
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-800 font-bold">
+                    Batch B (Grade 8 & 9): 7:00 PM – 8:30 PM (1 Hr 30 Mins)
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Attendance</span>
+                  <span className="text-sm font-extrabold text-emerald-700">
+                    Sat {stats.itSatPresent}/{stats.itTotalStudents} • Sun {stats.itSunPresent}/{stats.itTotalStudents}
+                  </span>
+                </div>
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Avg Exam</span>
+                  <span className="text-sm font-extrabold text-indigo-700">{stats.itAvgExam}%</span>
+                </div>
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Complaints</span>
+                  <span className="text-sm font-extrabold text-rose-600">{stats.itOpenComplaints} Open</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Student Attendance, Exam Marks & Tasks Register */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mr-2">
+                    <ClipboardCheck className="w-4 h-4 text-teal-600" />
+                    Student Attendance, Exam & Report Register
+                  </h3>
+                  {['All', 'Batch A (6:00 - 7:00 PM)', 'Batch B (7:00 - 8:30 PM)'].map((b) => (
+                    <button
+                      key={b}
+                      onClick={() => setItBatchFilter(b)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        itBatchFilter === b ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {b === 'All' ? 'All Grades (6–9)' : b}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Add Student Quick Form */}
+                <form onSubmit={handleAddItStudent} className="flex flex-wrap sm:flex-nowrap gap-2">
+                  <input
+                    type="text"
+                    placeholder="Student name..."
+                    value={newItStudentName}
+                    onChange={(e) => setNewItStudentName(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                  <select
+                    value={newItStudentGrade}
+                    onChange={(e) => setNewItStudentGrade(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Grade 6">Grade 6 (6–7 PM)</option>
+                    <option value="Grade 7">Grade 7 (6–7 PM)</option>
+                    <option value="Grade 8">Grade 8 (7–8:30 PM)</option>
+                    <option value="Grade 9">Grade 9 (7–8:30 PM)</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Parent phone..."
+                    value={newItStudentPhone}
+                    onChange={(e) => setNewItStudentPhone(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 w-32"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Student
+                  </button>
+                </form>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-3 px-4">Student & Grade</th>
+                      <th className="py-3 px-3 text-center">Sat Att.</th>
+                      <th className="py-3 px-3 text-center">Sun Att.</th>
+                      <th className="py-3 px-3 text-center">Exam Mark (%)</th>
+                      <th className="py-3 px-3 text-center">Student Task</th>
+                      <th className="py-3 px-4">Progress Report / Remarks</th>
+                      <th className="py-3 px-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {filteredItStudents.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900 text-sm">{st.name}</div>
+                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                            <span className="font-bold text-indigo-600">{st.grade}</span>
+                            <span>•</span>
+                            <span>{st.batch}</span>
+                            <span>•</span>
+                            <span>{st.parentPhone}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <button
+                            onClick={() => toggleItAttendance(st.id, 'attendanceSat')}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                              st.attendanceSat
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-rose-100 text-rose-700 border border-rose-200'
+                            }`}
+                          >
+                            {st.attendanceSat ? 'Present' : 'Absent'}
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <button
+                            onClick={() => toggleItAttendance(st.id, 'attendanceSun')}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                              st.attendanceSun
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-rose-100 text-rose-700 border border-rose-200'
+                            }`}
+                          >
+                            {st.attendanceSun ? 'Present' : 'Absent'}
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={st.examScore}
+                            onChange={(e) => updateItStudentField(st.id, 'examScore', Number(e.target.value))}
+                            className="w-16 text-center px-2 py-1 rounded-lg border border-slate-200 font-extrabold text-slate-800"
+                          />
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <select
+                            value={st.taskStatus}
+                            onChange={(e) => updateItStudentField(st.id, 'taskStatus', e.target.value)}
+                            className={`px-2.5 py-1 rounded-lg font-bold border ${STATUS_BADGE_STYLES[st.taskStatus]}`}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Completed">Completed</option>
+                          </select>
+                        </td>
+                        <td className="py-3 px-4">
+                          <input
+                            type="text"
+                            value={st.behaviorNote}
+                            onChange={(e) => updateItStudentField(st.id, 'behaviorNote', e.target.value)}
+                            className="w-full min-w-[200px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 bg-white"
+                          />
+                        </td>
+                        <td className="py-3 px-2 text-center">
+                          <button
+                            onClick={() => setItStudents((prev) => prev.filter((item) => item.id !== st.id))}
+                            className="p-1 text-slate-300 hover:text-rose-600"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Bottom 2 Columns: Batch Tasks & Exams + Student Complaints Log */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left 6 Cols: Class Tasks, Practicals & Exams */}
+              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-indigo-600" />
+                    Batch Assignments, Practicals & Exams
+                  </h3>
+                  <p className="text-xs text-slate-500">Manage weekly homework and tests for Grade 6–7 & Grade 8–9</p>
+                </div>
+
+                <form onSubmit={handleAddItTask} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Assignment / Exam title..."
+                    value={newItTaskTitle}
+                    onChange={(e) => setNewItTaskTitle(e.target.value)}
+                    className="sm:col-span-5 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <select
+                    value={newItTaskBatch}
+                    onChange={(e) => setNewItTaskBatch(e.target.value)}
+                    className="sm:col-span-4 px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Batch A (6:00 - 7:00 PM)">Batch A (G6–7)</option>
+                    <option value="Batch B (7:00 - 8:30 PM)">Batch B (G8–9)</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="sm:col-span-3 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add
+                  </button>
+                </form>
+
+                <div className="space-y-2.5">
+                  {itTasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                            {t.grade}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{t.dueDate}</span>
+                        </div>
+                        <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1 truncate">{t.title}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          value={t.status}
+                          onChange={(e) =>
+                            setItTasks((prev) =>
+                              prev.map((item) => (item.id === t.id ? { ...item, status: e.target.value } : item))
+                            )
+                          }
+                          className={`text-[11px] font-bold px-2 py-1 rounded-lg border ${STATUS_BADGE_STYLES[t.status]}`}
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                        <button
+                          onClick={() => setItTasks((prev) => prev.filter((item) => item.id !== t.id))}
+                          className="p-1 text-slate-300 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Right 6 Cols: Student Complaints & Discipline Log */}
+              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <MessageSquareWarning className="w-4 h-4 text-rose-600" />
+                    Student Complaints & Parent Follow-up Log
+                  </h3>
+                  <p className="text-xs text-slate-500">Record discipline, late homework, or parent communication</p>
+                </div>
+
+                <form onSubmit={handleAddItComplaint} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Student name..."
+                    value={newComplaintStudent}
+                    onChange={(e) => setNewComplaintStudent(e.target.value)}
+                    className="sm:col-span-4 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <select
+                    value={newComplaintGrade}
+                    onChange={(e) => setNewComplaintGrade(e.target.value)}
+                    className="sm:col-span-3 px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Grade 6">Grade 6</option>
+                    <option value="Grade 7">Grade 7</option>
+                    <option value="Grade 8">Grade 8</option>
+                    <option value="Grade 9">Grade 9</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Complaint / Issue..."
+                    value={newComplaintIssue}
+                    onChange={(e) => setNewComplaintIssue(e.target.value)}
+                    className="sm:col-span-5 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Action taken / Parent call note..."
+                    value={newComplaintAction}
+                    onChange={(e) => setNewComplaintAction(e.target.value)}
+                    className="sm:col-span-9 px-3 py-2 text-xs rounded-xl border border-slate-200"
+                  />
+                  <button
+                    type="submit"
+                    className="sm:col-span-3 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Log
+                  </button>
+                </form>
+
+                <div className="space-y-2.5">
+                  {itComplaints.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-start justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">{c.studentName}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                            {c.grade}
+                          </span>
+                          <span className="text-[11px] text-slate-400">{c.date}</span>
+                        </div>
+                        <p className="text-xs font-semibold text-rose-700">{c.issue}</p>
+                        <p className="text-[11px] text-slate-600">Action: {c.actionTaken}</p>
+                      </div>
+                      <button
+                        onClick={() =>
+                          setItComplaints((prev) =>
+                            prev.map((item) =>
+                              item.id === c.id
+                                ? { ...item, status: item.status === 'Open' ? 'Resolved' : 'Open' }
+                                : item
+                            )
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border shrink-0 ${
+                          c.status === 'Resolved'
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border-rose-300'
+                        }`}
+                      >
+                        {c.status}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* =====================================================================
+            TAB 5: DAILY ACTIVITY ROUTINE
            ===================================================================== */}
         {activeTab === 'daily' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
