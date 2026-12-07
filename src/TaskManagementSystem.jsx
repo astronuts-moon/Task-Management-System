@@ -8,7 +8,6 @@ import {
   Trash2,
   LayoutDashboard,
   Sun,
-  BookOpen,
   CalendarDays,
   RotateCcw,
   Download,
@@ -20,19 +19,14 @@ import {
   ArrowDownToLine,
   KeyRound,
   Sparkles,
-  Award,
   Clock,
-  Filter,
   Flame,
   CheckSquare,
   Square,
   Target,
-  TrendingUp,
   Briefcase,
-  PhoneCall,
   MapPin,
   Users,
-  FileSpreadsheet,
   SlidersHorizontal,
   AlertTriangle,
   Calendar,
@@ -59,80 +53,7 @@ import {
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS_SHORT = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-const MONTHS_FULL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const VAPID_PUBLIC_KEY = "BN-S50qETfogxmJR3B7jlvkfki3s8ipAQ1Uk5dhAiVR5IByVelGb7jkibpvi7YNqhkctiNELzvbLL-IiJHp_tpo";
-const [pushSubscriptions, setPushSubscriptions] = useState([]);
-const [pushStatus, setPushStatus] = useState("idle");
-
-const enableLockScreenPush = async () => {
-  try {
-    setPushStatus("loading");
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      alert("Push notifications are not supported on this browser.");
-      setPushStatus("error");
-      return;
-    }
-
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") {
-      alert("Please allow Notifications in browser/phone settings!");
-      setPushStatus("denied");
-      return;
-    }
-
-    const registration = await navigator.serviceWorker.register("/sw.js");
-    await navigator.serviceWorker.ready;
-
-    let subscription = await registration.pushManager.getSubscription();
-    if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-      });
-    }
-
-    const subJson = subscription.toJSON();
-    setPushSubscriptions((prev) => {
-      const exists = prev.some((s) => s.endpoint === subJson.endpoint);
-      return exists ? prev : [...prev, subJson];
-    });
-
-    setPushStatus("subscribed");
-    alert("✅ Lock-Screen Push Enabled! Redmi 13 synced.");
-  } catch (err) {
-    console.error("Push subscribe error:", err);
-    setPushStatus("error");
-    alert("Push setup error: " + err.message);
-  }
-};
-
-const sendTestLockScreenPush = async () => {
-  try {
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
-    if (!subscription) {
-      alert("First click 'Enable Lock-Screen Push' button!");
-      return;
-    }
-    const res = await fetch("/api/notify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        subscription: subscription.toJSON(),
-        title: "🔔 AIRA OS Lock-Screen Alert",
-        body: "Super Aravinth! Unnoda Redmi 13 lock-screen notifications 100% live-la work aagudhu!",
-      }),
-    });
-    if (res.ok) {
-      alert("🚀 Test Push Sent! Phone screen lock panni check pannunga!");
-    } else {
-      const errData = await res.json();
-      alert("Push Error: " + (errData.error || "Check Vercel Env Variables"));
-    }
-  } catch (err) {
-    alert("Network Error: " + err.message);
-  }
-};
 
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -441,7 +362,6 @@ const calculateOuslEligibility = (sub) => {
   const totalX = Number((catScore + oqScore + mpScore + labScore).toFixed(2));
   const isOverallEligible = labGatePassed && totalX >= 40;
 
-  // Subject Strength Percentage (capped 0-100 based on X + completion)
   const completedTasks = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
   const taskPct = sub.enabledComponents.length ? (completedTasks / sub.enabledComponents.length) * 100 : 0;
   const normalizedX = Math.min(100, Math.max(0, totalX));
@@ -772,6 +692,85 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
+  // Lock-Screen Push State & Handlers
+  const [pushSubscriptions, setPushSubscriptions] = useState([]);
+  const [pushStatus, setPushStatus] = useState('idle');
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 3000);
+  };
+
+  const enableLockScreenPush = async () => {
+    try {
+      setPushStatus('loading');
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        showToast('Push notifications are not supported on this browser.');
+        setPushStatus('error');
+        return;
+      }
+
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        showToast('Please allow Notifications in browser/phone settings!');
+        setPushStatus('denied');
+        return;
+      }
+
+      const registration = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+        });
+      }
+
+      const subJson = subscription.toJSON();
+      setPushSubscriptions((prev) => {
+        const exists = prev.some((s) => s.endpoint === subJson.endpoint);
+        return exists ? prev : [...prev, subJson];
+      });
+
+      setPushStatus('subscribed');
+      showToast('Lock-Screen Push Enabled! Redmi 13 synced.');
+    } catch (err) {
+      console.error('Push subscribe error:', err);
+      setPushStatus('error');
+      showToast('Push setup error: ' + err.message);
+    }
+  };
+
+  const sendTestLockScreenPush = async () => {
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        showToast("First click 'Enable Lock-Screen Push' button!");
+        return;
+      }
+      const res = await fetch('/api/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subscription: subscription.toJSON(),
+          title: '🔔 AIRA OS Lock-Screen Alert',
+          body: 'Super Aravinth! Unnoda Redmi 13 lock-screen notifications 100% live-la work aagudhu!',
+        }),
+      });
+      if (res.ok) {
+        showToast('Test Push Sent! Phone screen lock panni check pannunga!');
+      } else {
+        const errData = await res.json();
+        showToast('Push Error: ' + (errData.error || 'Check Vercel Env Variables'));
+      }
+    } catch (err) {
+      showToast('Network Error: ' + err.message);
+    }
+  };
+
   // Firebase Cloud Sync & Backup Refs/State
   const fileInputRef = useRef(null);
   const dbRef = useRef(null);
@@ -832,7 +831,7 @@ export default function App() {
   };
 
   const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
-  const [selectedSemester, setSelectedSemester] = useState(2); // Default to active Sem 2
+  const [selectedSemester, setSelectedSemester] = useState(2);
   const [configuringSubjectId, setConfiguringSubjectId] = useState(null);
   const [calculatorSubjectId, setCalculatorSubjectId] = useState(null);
   const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
@@ -847,7 +846,7 @@ export default function App() {
   const [newItStudentPhone, setNewItStudentPhone] = useState('');
   const [newItTaskTitle, setNewItTaskTitle] = useState('');
   const [newItTaskBatch, setNewItTaskBatch] = useState('Batch A (6:00 - 7:00 PM)');
-  const [newItTaskDue, setNewItTaskDue] = useState('Saturday 6:00 PM');
+  const [newItTaskDue] = useState('Saturday 6:00 PM');
   const [newComplaintStudent, setNewComplaintStudent] = useState('');
   const [newComplaintGrade, setNewComplaintGrade] = useState('Grade 8');
   const [newComplaintIssue, setNewComplaintIssue] = useState('');
@@ -935,6 +934,7 @@ export default function App() {
           quarterlyTasks,
           semiAnnualTasks,
           annuallyTasks,
+          pushSubscriptions,
           aiConfig: { provider: aiProvider, apiKey: aiApiKey },
         },
         { merge: true }
@@ -982,6 +982,10 @@ export default function App() {
             if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
             if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
             if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+            if (Array.isArray(data.pushSubscriptions)) {
+              setPushSubscriptions(data.pushSubscriptions);
+              if (data.pushSubscriptions.length > 0) setPushStatus('subscribed');
+            }
             if (data.aiConfig && typeof data.aiConfig === 'object') {
               if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
               if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
@@ -1030,6 +1034,7 @@ export default function App() {
     quarterlyTasks,
     semiAnnualTasks,
     annuallyTasks,
+    pushSubscriptions,
     aiProvider,
     aiApiKey,
   ]);
@@ -1039,7 +1044,6 @@ export default function App() {
     setSyncErrorMsg('');
     const cleanedRoom = roomInputText.trim() || 'ousl-finance-personal-os';
     try {
-      // Allow pasting raw JS object literal or strict JSON
       const raw = configInputText.trim();
       const jsonNormalized = raw
         .replace(/const\s+\w+\s*=\s*/g, '')
@@ -1123,11 +1127,6 @@ export default function App() {
     };
     reader.readAsText(file);
     e.target.value = '';
-  };
-
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 3000);
   };
 
   // --- AIRA AI ASSISTANT HANDLERS ---
@@ -1299,7 +1298,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         rawReply = data?.choices?.[0]?.message?.content || 'No response generated.';
       }
 
-      // Extract optional JSON actions block
       let parsedActions = [];
       let cleanText = rawReply;
       const jsonMatch = rawReply.match(/```json\s*([\s\S]*?)```/i);
@@ -1336,12 +1334,10 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
   // --- COMPUTED METRICS ---
   const stats = useMemo(() => {
-    // 1. Daily Routine
     const dailyTotal = dailyHabits.length * 7;
     const dailyDone = dailyHabits.reduce((acc, h) => acc + h.checks.filter(Boolean).length, 0);
     const dailyPct = dailyTotal === 0 ? 0 : Math.round((dailyDone / dailyTotal) * 100);
 
-    // 2. Semester Academic Metrics (for active selectedSemester)
     const semSubjects = subjects.filter((s) => s.semester === selectedSemester);
     let semTotalComponents = 0;
     let semDoneComponents = 0;
@@ -1359,20 +1355,17 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     const semPct = semTotalComponents === 0 ? 0 : Math.round((semDoneComponents / semTotalComponents) * 100);
     const eligibleSubjectsCount = semSubjects.filter((s) => calculateOuslEligibility(s).isOverallEligible).length;
 
-    // IT Class Metrics
     const itTotalStudents = itStudents.length;
     const itSatPresent = itStudents.filter((s) => s.attendanceSat).length;
     const itSunPresent = itStudents.filter((s) => s.attendanceSun).length;
     const itAvgExam = itTotalStudents === 0 ? 0 : Math.round(itStudents.reduce((acc, s) => acc + (Number(s.examScore) || 0), 0) / itTotalStudents);
     const itOpenComplaints = itComplaints.filter((c) => c.status === 'Open').length;
 
-    // 3. Finance Work Metrics
     const workTotal = workTasks.length;
     const workCompleted = workTasks.filter((w) => w.status === 'Completed').length;
     const workPending = workTasks.filter((w) => w.status !== 'Completed').length;
     const urgentWork = workTasks.filter((w) => w.status !== 'Completed' && w.priority === 'Urgent').length;
 
-    // 4. Master To-Do
     let weeklyTotal = 0;
     let weeklyDone = 0;
     Object.values(weeklyTodo).forEach((list) => {
@@ -1544,7 +1537,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
   };
 
   const toggleSubjectComponentEnabled = (subjectId, componentKey) => {
-    if (componentKey === 'finalExam') return; // Final exam is mandatory for all subjects
+    if (componentKey === 'finalExam') return;
     setSubjects((prev) =>
       prev.map((sub) => {
         if (sub.id !== subjectId) return sub;
@@ -1552,7 +1545,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         const updatedEnabled = exists
           ? sub.enabledComponents.filter((k) => k !== componentKey)
           : [...sub.enabledComponents, componentKey];
-        // Maintain canonical order
         const ordered = ALL_ACADEMIC_COMPONENTS.map((c) => c.key).filter((k) => updatedEnabled.includes(k));
         return {
           ...sub,
@@ -1768,7 +1760,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-14">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium animate-bounce">
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium">
           <Sparkles className="w-4 h-4 text-emerald-400" />
           {toastMessage}
         </div>
@@ -1795,21 +1787,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               >
                 Reset Weekly Habits
               </button>
-              <button
-              onClick={enableLockScreenPush}
-              className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center gap-1.5 transition"
-            >
-              <span>🔔</span>
-              <span>{pushStatus === "subscribed" ? "Push Active" : "Enable Lock-Screen Push"}</span>
-            </button>
-
-            <button
-              onClick={sendTestLockScreenPush}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition"
-              title="Send Test Lock-Screen Notification"
-            >
-              Test Push
-            </button>
             </div>
           </div>
         </div>
@@ -2015,7 +1992,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </button>
               </div>
 
-              {/* Formula & Gate Banner */}
               <div
                 className={`p-4 rounded-2xl border ${
                   !calc.labGatePassed
@@ -2054,9 +2030,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </div>
               </div>
 
-              {/* Marks Input Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* 1. Lab Marks (Gate >= 40) */}
                 <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-800">1. Lab Tests (Gate ≥ 40)</span>
@@ -2123,7 +2097,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                   </div>
                 </div>
 
-                {/* 2. CAT Marks */}
                 <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-800">2. CAT Tests</span>
@@ -2166,7 +2139,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                   </div>
                 </div>
 
-                {/* 3. Online Quiz (OQ) Marks */}
                 <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-800">3. Online Quizzes (OQ)</span>
@@ -2209,7 +2181,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                   </div>
                 </div>
 
-                {/* 4. Mini Project (MP * 0.3) */}
                 <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-800">4. Mini Project (MP × 0.3)</span>
@@ -2229,7 +2200,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </div>
               </div>
 
-              {/* Subject Strength Bar */}
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="flex items-center justify-between text-xs mb-1.5">
                   <span className="font-bold text-slate-700">Subject Strength / Weak Analysis:</span>
@@ -2395,9 +2365,34 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Header Actions & Live Cloud Sync Status */}
+            {/* Header Actions, Lock-Screen Push & Live Cloud Sync Status */}
             <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-              {/* Live Cloud Sync Status Button */}
+              <button
+                onClick={enableLockScreenPush}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                  pushStatus === 'subscribed'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                <span>🔔</span>
+                <span>
+                  {pushStatus === 'loading'
+                    ? 'Enabling...'
+                    : pushStatus === 'subscribed'
+                    ? 'Push Active'
+                    : 'Enable Lock-Screen Push'}
+                </span>
+              </button>
+
+              <button
+                onClick={sendTestLockScreenPush}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition"
+                title="Send Test Lock-Screen Notification"
+              >
+                Test Push
+              </button>
+
               <button
                 onClick={() => {
                   setRoomInputText(syncRoomId);
@@ -2471,6 +2466,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               />
             </div>
           </div>
+
           {/* 6-TAB NAVIGATION BAR */}
           <nav className="flex overflow-x-auto no-scrollbar gap-1 pt-1">
             {[
@@ -2509,7 +2505,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
            ===================================================================== */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
-            {/* Top 4 KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
                 <div>
@@ -2574,7 +2569,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* 3 Live Pie / Donut Charts Row */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <ProgressDonutChart
                 completed={stats.dailyDone}
@@ -2595,9 +2589,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               <WorkBreakdownDonut workTasks={workTasks} />
             </div>
 
-            {/* Critical Action Queue: Work + Study + Today's Habits */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left 6 Cols: Priority Finance Work Follow-ups & Visits */}
               <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <div>
@@ -2659,7 +2651,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </div>
               </div>
 
-              {/* Right 6 Cols: Semester Subject & Final Exam Readiness */}
               <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <div>
@@ -2688,7 +2679,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                   {stats.semSubjects.map((sub) => {
                     const total = sub.enabledComponents.length;
                     const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
-                    const pct = total === 0 ? 0 : Math.round((done / total) * 100);
                     const finalStatus = sub.statuses.finalExam || 'Pending';
                     const elig = calculateOuslEligibility(sub);
 
@@ -2731,7 +2721,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                           </div>
                         </div>
 
-                        {/* Subject Strength Bar */}
                         <div className="flex items-center gap-3">
                           <span className={`text-[10px] font-bold w-28 shrink-0 ${elig.strengthText}`}>
                             Strength: {elig.strengthPct}%
@@ -2760,7 +2749,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
            ===================================================================== */}
         {activeTab === 'academic' && (
           <div className="space-y-6">
-            {/* Header Controls & Semester Switcher */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
@@ -2772,7 +2760,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {/* Semester Toggle Pills */}
                 <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
                   {[1, 2].map((sem) => (
                     <button
@@ -2798,9 +2785,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Subject Cards Grid + Semester Donut Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left 9 Cols: Subject Cards */}
               <div className="lg:col-span-9 space-y-5">
                 {stats.semSubjects.map((sub) => {
                   const total = sub.enabledComponents.length;
@@ -2814,7 +2799,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                       key={sub.id}
                       className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden"
                     >
-                      {/* Subject Header */}
                       <div className="p-4 sm:p-5 bg-slate-50/80 border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -2877,7 +2861,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                         </div>
                       </div>
 
-                      {/* Subject Weak / Strength Bar */}
                       <div className="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs">
                           <span className="font-bold text-slate-600">Subject Strength:</span>
@@ -2893,7 +2876,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                         </div>
                       </div>
 
-                      {/* Interactive Component Pills Matrix */}
                       <div className="p-4 sm:p-5">
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2.5">
                           {sub.enabledComponents.map((compKey) => {
@@ -2943,7 +2925,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 })}
               </div>
 
-              {/* Right 3 Cols: Semester Donut & Final Exam Countdown */}
               <div className="lg:col-span-3 space-y-6">
                 <ProgressDonutChart
                   completed={stats.semDoneComponents}
@@ -2996,9 +2977,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
            ===================================================================== */}
         {activeTab === 'work' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left 8 Cols: Quick Log Form & Work CRM Table */}
             <div className="lg:col-span-8 space-y-6">
-              {/* Log New Work Activity Form */}
               <form
                 onSubmit={handleAddWorkTask}
                 className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4"
@@ -3110,7 +3089,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </div>
               </form>
 
-              {/* Filter Tabs & Work Items List */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                 <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -3183,7 +3161,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                           )}
                         </div>
 
-                        {/* Status Selector & Quick Actions */}
                         <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                           <select
                             value={task.status}
@@ -3213,7 +3190,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Right 4 Cols: Work Operations Charts */}
             <div className="lg:col-span-4 space-y-6">
               <ProgressDonutChart
                 completed={stats.workCompleted}
@@ -3234,7 +3210,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
            ===================================================================== */}
         {activeTab === 'itclass' && (
           <div className="space-y-6">
-            {/* Weekend Schedule Banner & Top KPIs */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -3273,7 +3248,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Student Attendance, Exam Marks & Tasks Register */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -3294,7 +3268,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                   ))}
                 </div>
 
-                {/* Add Student Quick Form */}
                 <form onSubmit={handleAddItStudent} className="flex flex-wrap sm:flex-nowrap gap-2">
                   <input
                     type="text"
@@ -3423,9 +3396,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Bottom 2 Columns: Batch Tasks & Exams + Student Complaints Log */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left 6 Cols: Class Tasks, Practicals & Exams */}
               <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -3500,7 +3471,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </div>
               </div>
 
-              {/* Right 6 Cols: Student Complaints & Discipline Log */}
               <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -3722,7 +3692,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         )}
 
         {/* =====================================================================
-            TAB 5: MASTER TO-DO LIST (Multi-Horizon Planner)
+            TAB 6: MASTER TO-DO LIST (Multi-Horizon Planner)
            ===================================================================== */}
         {activeTab === 'master' && (
           <div className="space-y-8">
@@ -3743,7 +3713,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* 7-Column Sunday-Saturday Board */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5">
               {FULL_DAYS.map((day) => {
                 const theme = DAY_THEME[day];
@@ -3817,7 +3786,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               })}
             </div>
 
-            {/* Everyday & Monthly */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 bg-white rounded-2xl border border-lime-200 shadow-sm overflow-hidden">
                 <div className="bg-lime-600 text-white px-4 py-2.5 flex items-center justify-between">
@@ -3882,7 +3850,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Quarterly, Semi-Annual & Annually */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-4 bg-white rounded-2xl border border-rose-200 shadow-sm overflow-hidden">
                 <div className="bg-rose-400 text-white px-4 py-2.5 flex items-center justify-between">
@@ -3999,7 +3966,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
       {aiDrawerOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
           <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
-            {/* Drawer Header */}
             <div className="p-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center">
@@ -4039,7 +4005,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            {/* Collapsible API Key Settings Panel */}
             {(aiSettingsOpen || !aiApiKey) && (
               <div className="p-4 bg-indigo-50/90 border-b border-indigo-200 space-y-3">
                 <div className="flex items-center justify-between">
@@ -4106,7 +4071,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             )}
 
-            {/* Quick Smart Prompt Chips */}
             <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 flex gap-1.5 overflow-x-auto no-scrollbar">
               {[
                 {
@@ -4138,7 +4102,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               ))}
             </div>
 
-            {/* Chat Messages Feed */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
               {aiMessages.map((msg) => (
                 <div
@@ -4155,7 +4118,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                     {msg.text}
                   </div>
 
-                  {/* One-click Action Buttons extracted from AI response */}
                   {msg.actions && msg.actions.length > 0 && (
                     <div className="mt-2 space-y-1.5 w-full max-w-[88%]">
                       <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 block">
@@ -4190,7 +4152,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               <div ref={aiChatEndRef} />
             </div>
 
-            {/* Bottom Prompt Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
