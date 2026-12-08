@@ -49,6 +49,7 @@ import {
 } from 'lucide-react';
 
 // --- CONSTANTS & METADATA ---
+const RTDB_BASE_URL = "https://task-management-system-dd988-default-rtdb.firebaseio.com";
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -340,6 +341,30 @@ const INITIAL_IT_COMPLAINTS = [
   { id: 'itc-1', studentName: 'M. I. Hamzah', grade: 'Grade 9', date: '2026-12-06', issue: 'Using phone during Python lab session & incomplete flowchart homework', actionTaken: 'Spoke with parent via call; agreed on weekly progress check', status: 'Open' },
   { id: 'itc-2', studentName: 'M. S. Thashreef', grade: 'Grade 6', date: '2026-11-30', issue: 'Disturbing adjacent PC student during typing test', actionTaken: 'Changed seating row; improved focus in next class', status: 'Resolved' },
 ];
+
+const calculateStudentPerformance = (st) => {
+  const attDays = Math.max(0, Number(st.attDays) || 0);
+  const totalClassDays = Math.max(1, Number(st.totalClassDays) || 8);
+  const attRate = Math.min(100, Math.round((attDays / totalClassDays) * 100));
+
+  const bookKeepingRate = Math.min(100, Math.max(0, Number(st.bookKeepingRate) || 0));
+  const answerRate = Math.min(100, Math.max(0, Number(st.answerRate) || 0));
+  const timeMgmtRate = Math.min(100, Math.max(0, Number(st.timeMgmtRate) || 0));
+
+  const overallPerformancePct = Math.round(
+    (attRate + bookKeepingRate + answerRate + timeMgmtRate) / 4
+  );
+
+  return {
+    attDays,
+    totalClassDays,
+    attRate,
+    bookKeepingRate,
+    answerRate,
+    timeMgmtRate,
+    overallPerformancePct,
+  };
+};
 
 // --- HELPER: OUSL ELIGIBILITY & STRENGTH CALCULATOR ---
 const calculateOuslEligibility = (sub) => {
@@ -692,6 +717,12 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
+  // --- PARENT READ-ONLY PORTAL STATE ---
+  const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const isParentView = urlParams.get('view') === 'parent';
+  const preselectedStudentId = urlParams.get('id') || '';
+  const [parentSelectedId, setParentSelectedId] = useState(preselectedStudentId);
+
   // Lock-Screen Push State & Handlers
   const [pushSubscriptions, setPushSubscriptions] = useState([]);
   const [pushStatus, setPushStatus] = useState('idle');
@@ -908,6 +939,36 @@ export default function App() {
   useEffect(() => localStorage.setItem('ousl_fin_ai_provider', aiProvider), [aiProvider]);
   useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
 
+  // --- REALTIME DB SYNC FOR PARENT VIEW & AUTO-PUSH FROM ADMIN ---
+  useEffect(() => {
+    if (RTDB_BASE_URL.includes("YOUR-PROJECT-ID")) return;
+    const studentsUrl = `${RTDB_BASE_URL}/it_students_public.json`;
+
+    if (isParentView) {
+      const fetchParentStudents = async () => {
+        try {
+          const res = await fetch(studentsUrl);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            setItStudents(data);
+          }
+        } catch (err) {
+          console.error("Parent student fetch error:", err);
+        }
+      };
+      fetchParentStudents();
+      const poll = setInterval(fetchParentStudents, 10000);
+      return () => clearInterval(poll);
+    } else {
+      fetch(studentsUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(itStudents),
+      }).catch(() => {});
+    }
+  }, [itStudents, isParentView]);
+
   useEffect(() => {
     aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [aiMessages, aiDrawerOpen]);
@@ -951,7 +1012,7 @@ export default function App() {
   // --- AUTO-IMPORT GOOGLE FORM COMPLAINTS FROM FIREBASE REALTIME DB ---
   useEffect(() => {
     const RTDB_COMPLAINTS_URL =
-      "https://task-management-system-dd988-default-rtdb.firebaseio.com//external_it_complaints.json";
+      "https://task-management-system-dd988-default-rtdb.firebaseio.com/external_it_complaints.json";
 
     if (RTDB_COMPLAINTS_URL.includes("YOUR-PROJECT-ID")) return;
 
@@ -1796,6 +1857,130 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
   const calculatorSubject = subjects.find((s) => s.id === calculatorSubjectId);
   const filteredWorkTasks = workFilter === 'All' ? workTasks : workTasks.filter((w) => w.category === workFilter);
   const filteredItStudents = itBatchFilter === 'All' ? itStudents : itStudents.filter((s) => s.batch === itBatchFilter);
+
+  if (isParentView) {
+    const activeStudent =
+      itStudents.find((s) => s.id === parentSelectedId) || itStudents[0];
+    const perf = activeStudent ? calculateStudentPerformance(activeStudent) : null;
+
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-800 p-4 sm:p-6">
+        <div className="max-w-xl mx-auto space-y-5">
+          <div className="bg-gradient-to-r from-teal-700 to-indigo-800 text-white p-5 rounded-2xl shadow-md">
+            <span className="text-[10px] font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
+              Weekend IT Academy • Parent Portal
+            </span>
+            <h1 className="text-xl font-extrabold mt-2">Student Progress & Attendance Report</h1>
+            <p className="text-xs text-teal-100 mt-0.5">
+              Saturday & Sunday Classes (Grade 6–7 & Grade 8–9)
+            </p>
+          </div>
+
+          {/* Student Selector */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">
+              Select Student Name
+            </label>
+            <select
+              value={activeStudent?.id || ''}
+              onChange={(e) => setParentSelectedId(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-800 bg-slate-50"
+            >
+              {itStudents.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.name} — {st.grade} ({st.batch})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {activeStudent && perf && (
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">{activeStudent.name}</h2>
+                  <p className="text-xs text-slate-500">
+                    {activeStudent.grade} • {activeStudent.batch}
+                  </p>
+                </div>
+                <div className="text-right bg-indigo-50 px-3.5 py-2 rounded-xl border border-indigo-200">
+                  <span className="block text-[10px] font-bold uppercase text-indigo-500">Exam Mark</span>
+                  <span className="text-xl font-extrabold text-indigo-700">{activeStudent.examScore ?? 0}%</span>
+                </div>
+              </div>
+
+              {/* Overall Performance Progress Bar */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-slate-700 uppercase">
+                    Overall Performance Progress
+                  </span>
+                  <span className="text-lg font-extrabold text-emerald-600">{perf.overallPerformancePct}%</span>
+                </div>
+                <div className="w-full h-3.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      perf.overallPerformancePct >= 75
+                        ? 'bg-emerald-500'
+                        : perf.overallPerformancePct >= 50
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                    }`}
+                    style={{ width: `${perf.overallPerformancePct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* 4 Breakdown Metrics */}
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                  <span className="text-slate-400 font-bold block">Monthly Attendance</span>
+                  <span className="text-base font-extrabold text-slate-800 mt-0.5 block">
+                    {perf.attDays} / {perf.totalClassDays} Days ({perf.attRate}%)
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                  <span className="text-slate-400 font-bold block">Book Keeping Rate</span>
+                  <span className="text-base font-extrabold text-slate-800 mt-0.5 block">
+                    {perf.bookKeepingRate}%
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                  <span className="text-slate-400 font-bold block">Answering Questions</span>
+                  <span className="text-base font-extrabold text-slate-800 mt-0.5 block">
+                    {perf.answerRate}%
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                  <span className="text-slate-400 font-bold block">Time Management</span>
+                  <span className="text-base font-extrabold text-slate-800 mt-0.5 block">
+                    {perf.timeMgmtRate}%
+                  </span>
+                </div>
+              </div>
+
+              {/* Teacher Remarks */}
+              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
+                <span className="font-extrabold text-amber-900 block mb-1">Teacher Remarks:</span>
+                <p className="text-amber-800">{activeStudent.behaviorNote || 'Good progress.'}</p>
+              </div>
+
+              {/* Direct Complaint Form Button */}
+              <a
+                href="https://docs.google.com/forms/d/e/1FAIpQLSdQP6qWqGs17c_xC78sDNeQ58Xg5Ia_l0w8hVBrfmLUdEn3fg/viewform?usp=publish-editor"
+                target="_blank"
+                rel="noreferrer"
+                className="block w-full text-center py-3 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 transition shadow-sm"
+              >
+                Submit Parent Feedback / Complaint
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-14">
@@ -4062,7 +4247,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: 'gemini', label: 'Gemini 2.5' },
+                    { id: 'gemini', label: 'Gemini 3.5' },
                     { id: 'groq', label: 'Groq Llama' },
                     { id: 'openai', label: 'ChatGPT' },
                   ].map((p) => (
