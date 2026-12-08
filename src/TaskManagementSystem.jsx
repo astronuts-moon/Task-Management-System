@@ -948,6 +948,47 @@ export default function App() {
     }
   };
 
+  // --- AUTO-IMPORT GOOGLE FORM COMPLAINTS FROM FIREBASE REALTIME DB ---
+  useEffect(() => {
+    const RTDB_COMPLAINTS_URL =
+      "https://task-management-system-dd988-default-rtdb.firebaseio.com//external_it_complaints.json";
+
+    if (RTDB_COMPLAINTS_URL.includes("YOUR-PROJECT-ID")) return;
+
+    const syncExternalComplaints = async () => {
+      try {
+        const res = await fetch(RTDB_COMPLAINTS_URL);
+        if (!res.ok) return;
+        const raw = await res.json();
+        if (!raw || typeof raw !== "object") return;
+
+        const incomingList = Object.entries(raw).map(([pushKey, item]) => ({
+          id: item.externalId || `gf-${pushKey}`,
+          studentName: item.studentName || "Unknown Student",
+          grade: item.grade || "Grade 8",
+          date: item.date || new Date().toISOString().slice(0, 10),
+          issue: item.issue || "",
+          actionTaken: item.actionTaken || "Submitted via Google Form",
+          status: item.status || "Open",
+        }));
+
+        setItComplaints((prev) => {
+          const existingIds = new Set(prev.map((c) => c.id));
+          const brandNew = incomingList.filter((c) => !existingIds.has(c.id));
+          if (brandNew.length === 0) return prev;
+          showToast(`${brandNew.length} new Google Form complaint(s) synced!`);
+          return [...brandNew, ...prev];
+        });
+      } catch (err) {
+        console.error("Google Form complaint sync error:", err);
+      }
+    };
+
+    syncExternalComplaints();
+    const timer = setInterval(syncExternalComplaints, 15000); // Every 15s check pannum
+    return () => clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     if (!savedFirebaseConfig || !syncRoomId) {
       setSyncStatus('offline');
