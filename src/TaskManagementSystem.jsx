@@ -711,6 +711,69 @@ const WorkBreakdownDonut = ({ workTasks }) => {
   );
 };
 
+// Helper Functions (uniqueId & gradeRank)
+const getGradeCode = (grade = '') => {
+  const match = String(grade).match(/(\d+)/);
+  return match ? `G${match[1]}` : 'G6';
+};
+
+const generateNextUniqueId = (studentsList, grade) => {
+  const code = getGradeCode(grade);
+  const prefix = `IT-${code}-`;
+  let maxNum = 0;
+
+  (studentsList || []).forEach((st) => {
+    const uid = String(st.uniqueId || '');
+    if (uid.startsWith(prefix)) {
+      const num = parseInt(uid.slice(prefix.length), 10);
+      if (!Number.isNaN(num) && num > maxNum) {
+        maxNum = num;
+      }
+    }
+  });
+
+  return `${prefix}${String(maxNum + 1).padStart(2, '0')}`;
+};
+
+const computeGradeRankedStudents = (studentsList) => {
+  const list = Array.isArray(studentsList) ? studentsList : [];
+  const withIds = list.map((st, idx) => ({
+    ...st,
+    uniqueId: st.uniqueId || `IT-${getGradeCode(st.grade)}-${String(idx + 1).padStart(2, '0')}`,
+  }));
+
+  const gradeGroups = {};
+  withIds.forEach((st) => {
+    const g = st.grade || 'Grade 6';
+    if (!gradeGroups[g]) gradeGroups[g] = [];
+    gradeGroups[g].push(st);
+  });
+
+  const rankLookup = {};
+  Object.entries(gradeGroups).forEach(([g, groupStudents]) => {
+    const sorted = [...groupStudents].sort(
+      (a, b) => (Number(b.examScore) || 0) - (Number(a.examScore) || 0)
+    );
+    let currentRank = 1;
+    sorted.forEach((student, i) => {
+      if (i > 0 && (Number(student.examScore) || 0) < (Number(sorted[i - 1].examScore) || 0)) {
+        currentRank = i + 1;
+      }
+      rankLookup[student.id] = {
+        gradeRank: currentRank,
+        gradeTotal: sorted.length,
+        gradeKey: g,
+      };
+    });
+  });
+
+  return withIds.map((st) => ({
+    ...st,
+    gradeRank: rankLookup[st.id]?.gradeRank ?? 1,
+    gradeTotal: rankLookup[st.id]?.gradeTotal ?? 1,
+  }));
+};
+
 // --- MAIN APPLICATION ---
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -882,6 +945,22 @@ export default function App() {
   const [newComplaintGrade, setNewComplaintGrade] = useState('Grade 8');
   const [newComplaintIssue, setNewComplaintIssue] = useState('');
   const [newComplaintAction, setNewComplaintAction] = useState('');
+
+  // Ranked Students State + URL ?id= Lookup
+  const rankedItStudents = useMemo(() => computeGradeRankedStudents(itStudents), [itStudents]);
+
+useEffect(() => {
+  if (!preselectedStudentId || rankedItStudents.length === 0) return;
+  const matched = rankedItStudents.find(
+    (s) =>
+      s.uniqueId.toLowerCase() === preselectedStudentId.toLowerCase() ||
+      s.id.toLowerCase() === preselectedStudentId.toLowerCase()
+  );
+  if (matched && matched.id !== parentSelectedId) {
+    setParentSelectedId(matched.id);
+  }
+}, [preselectedStudentId, rankedItStudents, parentSelectedId]);
+
 
   // New Subject Form State
   const [newSubCode, setNewSubCode] = useState('');
@@ -1550,8 +1629,14 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     e.preventDefault();
     if (!newItStudentName.trim()) return;
     const isJunior = newItStudentGrade === 'Grade 6' || newItStudentGrade === 'Grade 7';
+    
+    // Add Student Handler-la Unique ID Generate Pannurathu
+    const nextUniqueId = generateNextUniqueId(rankedItStudents, newItStudentGrade);
+    
+
     const created = {
       id: `st-${Date.now()}`,
+      uniqueId: nextUniqueId,
       name: newItStudentName.trim(),
       grade: newItStudentGrade,
       batch: isJunior ? 'Batch A (6:00 - 7:00 PM)' : 'Batch B (7:00 - 8:30 PM)',
@@ -1856,11 +1941,14 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
   const configuringSubject = subjects.find((s) => s.id === configuringSubjectId);
   const calculatorSubject = subjects.find((s) => s.id === calculatorSubjectId);
   const filteredWorkTasks = workFilter === 'All' ? workTasks : workTasks.filter((w) => w.category === workFilter);
-  const filteredItStudents = itBatchFilter === 'All' ? itStudents : itStudents.filter((s) => s.batch === itBatchFilter);
+  const filteredItStudents =
+  itBatchFilter === 'All'
+    ? rankedItStudents
+    : rankedItStudents.filter((s) => s.batch === itBatchFilter);
 
   if (isParentView) {
     const activeStudent =
-      itStudents.find((s) => s.id === parentSelectedId) || itStudents[0];
+  rankedItStudents.find((s) => s.id === parentSelectedId) || rankedItStudents[0];
     const perf = activeStudent ? calculateStudentPerformance(activeStudent) : null;
 
     return (
@@ -1896,16 +1984,34 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
           {activeStudent && perf && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              {/* TOP HEADER ROW: Left-la Student Info, Right-la Rank & Exam Mark */}
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">{activeStudent.name}</h2>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-slate-900 text-white font-mono">
+                      {activeStudent.uniqueId}
+                    </span>
+                    <span className="text-xs font-bold text-indigo-600">{activeStudent.grade}</span>
+                  </div>
+                  <h2 className="text-lg font-extrabold text-slate-900 mt-1">{activeStudent.name}</h2>
                   <p className="text-xs text-slate-500">
                     {activeStudent.grade} • {activeStudent.batch}
                   </p>
                 </div>
-                <div className="text-right bg-indigo-50 px-3.5 py-2 rounded-xl border border-indigo-200">
-                  <span className="block text-[10px] font-bold uppercase text-indigo-500">Exam Mark</span>
-                  <span className="text-xl font-extrabold text-indigo-700">{activeStudent.examScore ?? 0}%</span>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-center bg-amber-50 px-3 py-2 rounded-xl border border-amber-200">
+                    <span className="block text-[10px] font-bold uppercase text-amber-600">Grade Rank</span>
+                    <span className="text-xl font-extrabold text-amber-800">
+                      #{activeStudent.gradeRank}
+                      <span className="text-xs font-bold text-amber-600">/{activeStudent.gradeTotal}</span>
+                    </span>
+                  </div>
+
+                  <div className="text-right bg-indigo-50 px-3.5 py-2 rounded-xl border border-indigo-200">
+                    <span className="block text-[10px] font-bold uppercase text-indigo-500">Exam Mark</span>
+                    <span className="text-xl font-extrabold text-indigo-700">{activeStudent.examScore ?? 0}%</span>
+                  </div>
                 </div>
               </div>
 
@@ -3539,84 +3645,114 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                       <th className="py-3 px-3 text-center">Student Task</th>
                       <th className="py-3 px-4">Progress Report / Remarks</th>
                       <th className="py-3 px-2"></th>
+                      <th className="py-3 px-3 text-center">Grade Rank</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
-                    {filteredItStudents.map((st) => (
-                      <tr key={st.id} className="hover:bg-slate-50/70 transition">
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 text-sm">{st.name}</div>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
-                            <span className="font-bold text-indigo-600">{st.grade}</span>
-                            <span>•</span>
-                            <span>{st.batch}</span>
-                            <span>•</span>
-                            <span>{st.parentPhone}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            onClick={() => toggleItAttendance(st.id, 'attendanceSat')}
-                            className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                              st.attendanceSat
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : 'bg-rose-100 text-rose-700 border border-rose-200'
-                            }`}
-                          >
-                            {st.attendanceSat ? 'Present' : 'Absent'}
-                          </button>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            onClick={() => toggleItAttendance(st.id, 'attendanceSun')}
-                            className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                              st.attendanceSun
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : 'bg-rose-100 text-rose-700 border border-rose-200'
-                            }`}
-                          >
-                            {st.attendanceSun ? 'Present' : 'Absent'}
-                          </button>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={st.examScore}
-                            onChange={(e) => updateItStudentField(st.id, 'examScore', Number(e.target.value))}
-                            className="w-16 text-center px-2 py-1 rounded-lg border border-slate-200 font-extrabold text-slate-800"
-                          />
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <select
-                            value={st.taskStatus}
-                            onChange={(e) => updateItStudentField(st.id, 'taskStatus', e.target.value)}
-                            className={`px-2.5 py-1 rounded-lg font-bold border ${STATUS_BADGE_STYLES[st.taskStatus]}`}
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Completed">Completed</option>
-                          </select>
-                        </td>
-                        <td className="py-3 px-4">
-                          <input
-                            type="text"
-                            value={st.behaviorNote}
-                            onChange={(e) => updateItStudentField(st.id, 'behaviorNote', e.target.value)}
-                            className="w-full min-w-[200px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 bg-white"
-                          />
-                        </td>
-                        <td className="py-3 px-2 text-center">
-                          <button
-                            onClick={() => setItStudents((prev) => prev.filter((item) => item.id !== st.id))}
-                            className="p-1 text-slate-300 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredItStudents.map((st) => {
+                      const rankBadgeClass =
+                        st.gradeRank === 1
+                          ? 'bg-amber-100 text-amber-900 border-amber-300'
+                          : st.gradeRank === 2
+                          ? 'bg-slate-200/90 text-slate-800 border-slate-300'
+                          : st.gradeRank === 3
+                          ? 'bg-orange-100 text-orange-800 border-orange-300'
+                          : 'bg-indigo-50 text-indigo-700 border-indigo-200';
+
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50/70 transition">
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-extrabold">
+                              {st.uniqueId}
+                            </span>
+                            <div className="font-bold text-slate-900 text-sm mt-0.5">{st.name}</div>
+                            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                              <span className="font-bold text-indigo-600">{st.grade}</span>
+                              <span>•</span>
+                              <span>{st.batch}</span>
+                              <span>•</span>
+                              <span>{st.parentPhone}</span>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              onClick={() => toggleItAttendance(st.id, 'attendanceSat')}
+                              className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                                st.attendanceSat
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-rose-100 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {st.attendanceSat ? 'Present' : 'Absent'}
+                            </button>
+                          </td>
+
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              onClick={() => toggleItAttendance(st.id, 'attendanceSun')}
+                              className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                                st.attendanceSun
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-rose-100 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {st.attendanceSun ? 'Present' : 'Absent'}
+                            </button>
+                          </td>
+
+                          <td className="py-3 px-3 text-center">
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              value={st.examScore}
+                              onChange={(e) => updateItStudentField(st.id, 'examScore', Number(e.target.value))}
+                              className="w-16 text-center px-2 py-1 rounded-lg border border-slate-200 font-extrabold text-slate-800"
+                            />
+                          </td>
+
+                          <td className="py-3 px-3 text-center">
+                            <select
+                              value={st.taskStatus}
+                              onChange={(e) => updateItStudentField(st.id, 'taskStatus', e.target.value)}
+                              className={`px-2.5 py-1 rounded-lg font-bold border ${STATUS_BADGE_STYLES[st.taskStatus]}`}
+                            >
+                              <option value="Pending">Pending</option>
+                              <option value="In Progress">In Progress</option>
+                              <option value="Completed">Completed</option>
+                            </select>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <input
+                              type="text"
+                              value={st.behaviorNote}
+                              onChange={(e) => updateItStudentField(st.id, 'behaviorNote', e.target.value)}
+                              className="w-full min-w-[200px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 bg-white"
+                            />
+                          </td>
+
+                          <td className="py-3 px-2 text-center">
+                            <button
+                              onClick={() => setItStudents((prev) => prev.filter((item) => item.id !== st.id))}
+                              className="p-1 text-slate-300 hover:text-rose-600"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+
+                          <td className="py-3 px-3 text-center">
+                            <span className={`inline-flex flex-col items-center px-2.5 py-1 rounded-xl border font-extrabold ${rankBadgeClass}`}>
+                              <span className="text-xs">#{st.gradeRank}</span>
+                              <span className="text-[9px] font-bold opacity-80">
+                                of {st.gradeTotal} ({st.grade.replace('Grade ', 'G')})
+                              </span>
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
