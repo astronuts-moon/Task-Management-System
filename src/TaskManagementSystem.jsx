@@ -45,8 +45,12 @@ import {
   Bot,
   Send,
   Settings2,
-  Wand2
+  Wand2,
+  Compass,
+  Heart
 } from 'lucide-react';
+
+import AstrologyPanchangamTab from './AstrologyPanchangamTab';
 
 // --- CONSTANTS & METADATA ---
 const RTDB_BASE_URL = "https://task-management-system-dd988-default-rtdb.firebaseio.com";
@@ -779,6 +783,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [toastMessage, setToastMessage] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [weeklyNewInputs, setWeeklyNewInputs] = useState({});
+  const [astroSyncData, setAstroSyncData] = useState(() => loadState('ousl_fin_astro_sync_v1', null));
+
 
   // --- PARENT READ-ONLY PORTAL STATE ---
   const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -1000,7 +1007,6 @@ useEffect(() => {
   const [quarterlyTasks, setQuarterlyTasks] = useState(() => loadState('ousl_fin_quarterly_v2', INITIAL_QUARTERLY));
   const [semiAnnualTasks, setSemiAnnualTasks] = useState(() => loadState('ousl_fin_semi_v2', INITIAL_SEMI_ANNUAL));
   const [annuallyTasks, setAnnuallyTasks] = useState(() => loadState('ousl_fin_annual_v2', INITIAL_ANNUALLY));
-  const [weeklyNewInputs, setWeeklyNewInputs] = useState({});
 
   // Save to localStorage
   useEffect(() => localStorage.setItem('ousl_fin_subjects_v2', JSON.stringify(subjects)), [subjects]);
@@ -1017,6 +1023,7 @@ useEffect(() => {
   useEffect(() => localStorage.setItem('ousl_fin_annual_v2', JSON.stringify(annuallyTasks)), [annuallyTasks]);
   useEffect(() => localStorage.setItem('ousl_fin_ai_provider', aiProvider), [aiProvider]);
   useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
+  useEffect(() => localStorage.setItem('ousl_fin_astro_sync_v1', JSON.stringify(astroSyncData)), [astroSyncData]);
 
   // --- REALTIME DB SYNC FOR PARENT VIEW & AUTO-PUSH FROM ADMIN ---
   useEffect(() => {
@@ -1075,6 +1082,7 @@ useEffect(() => {
           semiAnnualTasks,
           annuallyTasks,
           pushSubscriptions,
+          astrologyData: astroSyncData,
           aiConfig: { provider: aiProvider, apiKey: aiApiKey },
         },
         { merge: true }
@@ -1167,6 +1175,9 @@ useEffect(() => {
               setPushSubscriptions(data.pushSubscriptions);
               if (data.pushSubscriptions.length > 0) setPushStatus('subscribed');
             }
+            if (data.astrologyData) { // <-- idha puthusa add pannunga
+              setAstroSyncData(data.astrologyData);
+            }
             if (data.aiConfig && typeof data.aiConfig === 'object') {
               if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
               if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
@@ -1216,6 +1227,7 @@ useEffect(() => {
     semiAnnualTasks,
     annuallyTasks,
     pushSubscriptions,
+    astroSyncData,
     aiProvider,
     aiApiKey,
   ]);
@@ -1403,6 +1415,17 @@ useEffect(() => {
       }));
       showToast(`Added to ${todayDay} To-Do: ${action.title}`);
     }
+  };
+
+  const handleAstroAddWeeklyTodo = (text) => {
+    if (!text) return;
+    setWeeklyTodo((prev) => ({
+      ...prev,
+      [currentDayName]: [
+        ...(prev[currentDayName] || []),
+        { id: `w-${currentDayName}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, text, done: false },
+      ],
+    }));
   };
 
   const handleSendAiPrompt = async (overridePrompt) => {
@@ -2808,6 +2831,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               { id: 'itclass', label: 'Part-Time IT Class (G6–9)', icon: UsersRound },
               { id: 'daily', label: 'Daily Routine', icon: Sun },
               { id: 'master', label: 'Master To-Do List', icon: CalendarDays },
+              { id: 'astrology', label: 'Jathagam & Panchangam', icon: Sparkles },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -4309,6 +4333,16 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
           </div>
+        )}
+        {activeTab === 'astrology' && (
+          <AstrologyPanchangamTab
+            aiProvider={aiProvider}
+            aiApiKey={aiApiKey}
+            showToast={showToast}
+            onAddWeeklyTodo={handleAstroAddWeeklyTodo}
+            syncPayload={astroSyncData}
+            onSaveSyncPayload={(payload) => setAstroSyncData(payload)}
+          />
         )}
       </main>
 
