@@ -778,6 +778,16 @@ const computeGradeRankedStudents = (studentsList) => {
   }));
 };
 
+ // Persistent state loader
+  const loadState = (key, fallback) => {
+    try {
+      const saved = localStorage.getItem(key);
+      return saved ? JSON.parse(saved) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
 // --- MAIN APPLICATION ---
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -921,15 +931,6 @@ export default function App() {
   ]);
   const aiChatEndRef = useRef(null);
 
-  // Persistent state loader
-  const loadState = (key, fallback) => {
-    try {
-      const saved = localStorage.getItem(key);
-      return saved ? JSON.parse(saved) : fallback;
-    } catch {
-      return fallback;
-    }
-  };
 
   const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
   const [selectedSemester, setSelectedSemester] = useState(2);
