@@ -886,6 +886,7 @@ export default function App() {
   const fileInputRef = useRef(null);
   const dbRef = useRef(null);
   const isRemoteUpdateRef = useRef(false);
+  const hasPulledCloudRef = useRef(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState('offline'); // 'offline' | 'connecting' | 'synced' | 'syncing' | 'error'
   const [lastSyncedAt, setLastSyncedAt] = useState('');
@@ -1160,6 +1161,7 @@ useEffect(() => {
           if (snap.exists()) {
             const data = snap.data();
             isRemoteUpdateRef.current = true;
+            hasPulledCloudRef.current = true;
             if (Array.isArray(data.subjects)) setSubjects(data.subjects);
             if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
             if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
@@ -1209,7 +1211,7 @@ useEffect(() => {
 
   // Debounced auto-push on local state changes
   useEffect(() => {
-    if (!dbRef.current || !savedFirebaseConfig || isRemoteUpdateRef.current) return;
+    if (!dbRef.current || !savedFirebaseConfig || !hasPulledCloudRef.current || isRemoteUpdateRef.current) return;
     const timer = setTimeout(() => {
       pushLocalStateToFirestore(dbRef.current, syncRoomId, true);
     }, 600);
@@ -1268,6 +1270,7 @@ useEffect(() => {
       if (snap.exists()) {
         const data = snap.data();
         isRemoteUpdateRef.current = true;
+        hasPulledCloudRef.current = true;
         if (Array.isArray(data.subjects)) setSubjects(data.subjects);
         if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
         if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
@@ -1280,6 +1283,12 @@ useEffect(() => {
         if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
         if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
         if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+        if (Array.isArray(data.pushSubscriptions)) setPushSubscriptions(data.pushSubscriptions);
+        if (data.astrologyData) setAstroSyncData(data.astrologyData);
+        if (data.aiConfig && typeof data.aiConfig === 'object') {
+          if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
+          if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
+        }
         setSyncStatus('synced');
         showToast('Pulled latest tasks from Cloud!');
         setTimeout(() => {
