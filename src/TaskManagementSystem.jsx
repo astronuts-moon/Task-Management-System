@@ -1214,7 +1214,7 @@ useEffect(() => {
     if (!dbRef.current || !savedFirebaseConfig || !hasPulledCloudRef.current || isRemoteUpdateRef.current) return;
     const timer = setTimeout(() => {
       pushLocalStateToFirestore(dbRef.current, syncRoomId, true);
-    }, 600);
+    }, 1500);
     return () => clearTimeout(timer);
   }, [
     subjects,
