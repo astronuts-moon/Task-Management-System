@@ -103,6 +103,9 @@ export default function App() {
 
   const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
   const [selectedSemester, setSelectedSemester] = useState(2);
+  const [newSubCode, setNewSubCode] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [newSubExamDate, setNewSubExamDate] = useState('2026-12-28');
   const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
   const [calculatorSubjectId, setCalculatorSubjectId] = useState(null);
   const [configuringSubjectId, setConfiguringSubjectId] = useState(null);
@@ -664,6 +667,51 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     setSubjects((prev) => [...prev, newSub]);
   };
 
+  const handleCreateSubjectSubmit = (e) => {
+    e.preventDefault();
+    if (!newSubCode.trim() || !newSubName.trim()) return;
+
+    const enabledComponents = ALL_ACADEMIC_COMPONENTS.filter((c) => !c.mandatory || c.key === 'finalExam')
+      .filter((c) => ['lecture', 'lab1', 'cat1', 'assessment', 'finalExam'].includes(c.key))
+      .map((c) => c.key);
+
+    const statuses = {};
+    enabledComponents.forEach((key) => {
+      statuses[key] = 'Pending';
+    });
+
+    const createdSubject = {
+      id: `sem${selectedSemester}-${newSubCode.trim().toLowerCase()}-${Date.now()}`,
+      semester: selectedSemester,
+      code: newSubCode.trim().toUpperCase(),
+      name: newSubName.trim(),
+      examDate: newSubExamDate || '2026-12-28',
+      enabledComponents,
+      marks: {
+        cat1: 0,
+        cat2: 0,
+        catCount: 1,
+        oq1: 0,
+        oq2: 0,
+        oqCount: 1,
+        mpMark: 0,
+        lab1: 0,
+        lab2: 0,
+        lab3: 0,
+        lab4: 0,
+        labCount: 1,
+      },
+      statuses,
+    };
+
+    handleAddSubject(createdSubject);
+    setNewSubCode('');
+    setNewSubName('');
+    setNewSubExamDate('2026-12-28');
+    setShowAddSubjectModal(false);
+    showToast(`Added ${createdSubject.code} to Semester ${selectedSemester}!`);
+  };
+
   const updateWorkStatus = (id, nextStatus) => {
     setWorkTasks((prev) => prev.map((w) => (w.id === id ? { ...w, status: nextStatus } : w)));
     showToast(`Marked as ${nextStatus}`);
@@ -867,6 +915,85 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {showAddSubjectModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateSubjectSubmit}
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Add Subject — Semester {selectedSemester}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Create a new OUSL module with Final Exam & eligibility tracker
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddSubjectModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Course Code *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., EEI4368"
+                  value={newSubCode}
+                  onChange={(e) => setNewSubCode(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Course Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Software Project Management"
+                  value={newSubName}
+                  onChange={(e) => setNewSubName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Final Exam Date</label>
+                <input
+                  type="date"
+                  value={newSubExamDate}
+                  onChange={(e) => setNewSubExamDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowAddSubjectModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
+              >
+                Save Subject
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
