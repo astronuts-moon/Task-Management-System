@@ -103,6 +103,9 @@ export default function App() {
 
   const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
   const [selectedSemester, setSelectedSemester] = useState(2);
+  const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
+  const [calculatorSubjectId, setCalculatorSubjectId] = useState(null);
+  const [configuringSubjectId, setConfiguringSubjectId] = useState(null);
 
   const [itStudents, setItStudents] = useState(() => loadState('ousl_fin_it_students_v1', INITIAL_IT_STUDENTS));
   const [itTasks, setItTasks] = useState(() => loadState('ousl_fin_it_tasks_v1', INITIAL_IT_TASKS));
@@ -631,6 +634,11 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         return { ...sub, statuses: { ...sub.statuses, [componentKey]: STATUS_CYCLE[nextIdx] } };
       })
     );
+  };
+
+  const deleteSubject = (subjectId) => {
+    setSubjects((prev) => prev.filter((sub) => sub.id !== subjectId));
+    showToast('Subject removed.');
   };
 
   const toggleSubjectComponentEnabled = (subjectId, componentKey) => {
