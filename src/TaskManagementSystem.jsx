@@ -1344,14 +1344,14 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
         {activeTab === 'academic' && (
           <OuslClassTab
-            subjects={subjects}
-            setSubjects={setSubjects}
             selectedSemester={selectedSemester}
             setSelectedSemester={setSelectedSemester}
             cycleComponentStatus={cycleComponentStatus}
-            toggleSubjectComponentEnabled={toggleSubjectComponentEnabled}
-            handleAddSubject={handleAddSubject}
-            showToast={showToast}
+            deleteSubject={deleteSubject}
+            setShowAddSubjectModal={setShowAddSubjectModal}
+            setCalculatorSubjectId={setCalculatorSubjectId}
+            setConfiguringSubjectId={setConfiguringSubjectId}
+            stats={stats}
           />
         )}
 

@@ -118,13 +118,13 @@ export function useCloudSync({
     setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     setTimeout(() => {
       isRemoteUpdateRef.current = false;
-    }, 1200);
+    }, 1500);
   };
 
   const pushLocalStateToFirestore = async (dbInstance = dbRef.current, room = syncRoomId, silent = true) => {
     if (!dbInstance || !room) return;
+    if (!silent) setSyncStatus('syncing');
     try {
-      setSyncStatus('syncing');
       const docRef = doc(dbInstance, 'task_os_rooms', room);
       await setDoc(
         docRef,
@@ -152,8 +152,10 @@ export function useCloudSync({
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       if (!silent) showToast('Pushed local data to Cloud!');
     } catch (err) {
-      setSyncStatus('error');
-      setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
+      if (!silent) {
+        setSyncStatus('error');
+        setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
+      }
     }
   };
 
@@ -185,8 +187,8 @@ export function useCloudSync({
 
   const handleForcePullFromCloud = async () => {
     if (!dbRef.current || !syncRoomId) return;
+    setSyncStatus('syncing');
     try {
-      setSyncStatus('syncing');
       const docRef = doc(dbRef.current, 'task_os_rooms', syncRoomId);
       const snap = await getDoc(docRef);
       if (snap.exists()) {
@@ -202,7 +204,6 @@ export function useCloudSync({
     }
   };
 
-  // Realtime DB sync for parent view & auto-push from admin
   useEffect(() => {
     if (!rtdbBaseUrl || rtdbBaseUrl.includes("YOUR-PROJECT-ID")) return;
     const studentsUrl = `${rtdbBaseUrl}/it_students_public.json`;
@@ -232,7 +233,6 @@ export function useCloudSync({
     }).catch(() => {});
   }, [itStudents, isParentView, rtdbBaseUrl]);
 
-  // Firestore real-time snapshot listener
   useEffect(() => {
     if (!savedFirebaseConfig || !syncRoomId) {
       setSyncStatus('offline');
@@ -258,6 +258,7 @@ export function useCloudSync({
             applyCloudPayload(snap.data());
           } else {
             hasPulledCloudRef.current = true;
+            setSyncStatus('synced');
             pushLocalStateToFirestore(db, syncRoomId, true);
           }
         },
@@ -276,7 +277,6 @@ export function useCloudSync({
     };
   }, [savedFirebaseConfig, syncRoomId]);
 
-  // Refresh latest cloud data when user returns to tab/app (especially mobile unlock)
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible' && dbRef.current && syncRoomId) {
@@ -293,7 +293,6 @@ export function useCloudSync({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [syncRoomId]);
 
-  // Debounced auto-push on local state changes
   useEffect(() => {
     if (!dbRef.current || !savedFirebaseConfig || !hasPulledCloudRef.current || isRemoteUpdateRef.current) return;
     const timer = setTimeout(() => {
