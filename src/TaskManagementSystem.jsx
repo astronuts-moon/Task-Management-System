@@ -54,6 +54,7 @@ import AstrologyPanchangamTab from './AstrologyPanchangamTab';
 
 // --- CONSTANTS & METADATA ---
 const RTDB_BASE_URL = "https://task-management-system-dd988-default-rtdb.firebaseio.com";
+const DEFAULT_FIREBASE_CONFIG = {"apiKey":"AIzaSyBjzw6hS7n1TzER6wFinC8m80K6kOQLNHo","authDomain":"task-management-system-dd988.firebaseapp.com","projectId":"task-management-system-dd988","storageBucket":"task-management-system-dd988.firebasestorage.app","messagingSenderId":"594761872296","appId":"1:594761872296:web:4ae7ca83662a3891daa39d","measurementId":"G-KJFK6N37ZW"};
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1158,6 +1159,7 @@ useEffect(() => {
       unsubscribe = onSnapshot(
         docRef,
         (snap) => {
+          if (snap.metadata?.hasPendingWrites) return;
           if (snap.exists()) {
             const data = snap.data();
             isRemoteUpdateRef.current = true;
