@@ -1189,8 +1189,9 @@ useEffect(() => {
             setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
             setTimeout(() => {
               isRemoteUpdateRef.current = false;
-            }, 350);
+            }, 1200);
           } else {
+            hasPulledCloudRef.current = true;
             pushLocalStateToFirestore(db, syncRoomId, true);
           }
         },
@@ -1293,7 +1294,7 @@ useEffect(() => {
         showToast('Pulled latest tasks from Cloud!');
         setTimeout(() => {
           isRemoteUpdateRef.current = false;
-        }, 350);
+        }, 1200);
       } else {
         setSyncStatus('synced');
         showToast('No cloud document found yet for this Room ID.');
