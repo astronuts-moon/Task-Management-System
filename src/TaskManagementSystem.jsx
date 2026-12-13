@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
+
 import {
   CheckCircle2,
   Circle,
@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 
 import AstrologyPanchangamTab from './AstrologyPanchangamTab';
+import { useCloudSync } from './hooks/useCloudSync';
 
 // --- CONSTANTS & METADATA ---
 const RTDB_BASE_URL = "https://task-management-system-dd988-default-rtdb.firebaseio.com";
@@ -883,39 +884,60 @@ export default function App() {
     }
   };
 
-  // Firebase Cloud Sync & Backup Refs/State
+  const {
+    dbRef,
+    syncModalOpen,
+    setSyncModalOpen,
+    syncStatus,
+    lastSyncedAt,
+    syncErrorMsg,
+    syncRoomId,
+    roomInputText,
+    setRoomInputText,
+    configInputText,
+    setConfigInputText,
+    handleSaveCloudConfig,
+    handleForcePullFromCloud,
+    pushLocalStateToFirestore,
+  } = useCloudSync({
+    rtdbBaseUrl: RTDB_BASE_URL,
+    isParentView,
+    subjects,
+    setSubjects,
+    itStudents,
+    setItStudents,
+    itTasks,
+    setItTasks,
+    itComplaints,
+    setItComplaints,
+    workTasks,
+    setWorkTasks,
+    dailyHabits,
+    setDailyHabits,
+    weeklyTodo,
+    setWeeklyTodo,
+    everydayHabits,
+    setEverydayHabits,
+    monthlyTasks,
+    setMonthlyTasks,
+    quarterlyTasks,
+    setQuarterlyTasks,
+    semiAnnualTasks,
+    setSemiAnnualTasks,
+    annuallyTasks,
+    setAnnuallyTasks,
+    pushSubscriptions,
+    setPushSubscriptions,
+    setPushStatus,
+    astroSyncData,
+    setAstroSyncData,
+    aiProvider,
+    setAiProvider,
+    aiApiKey,
+    setAiApiKey,
+    showToast,
+  });
   const fileInputRef = useRef(null);
-  const dbRef = useRef(null);
-  const isRemoteUpdateRef = useRef(false);
-  const hasPulledCloudRef = useRef(false);
-  const [syncModalOpen, setSyncModalOpen] = useState(false);
-  const [syncStatus, setSyncStatus] = useState('offline'); // 'offline' | 'connecting' | 'synced' | 'syncing' | 'error'
-  const [lastSyncedAt, setLastSyncedAt] = useState('');
-  const [syncErrorMsg, setSyncErrorMsg] = useState('');
-  const [syncRoomId, setSyncRoomId] = useState(() => {
-    try {
-      return localStorage.getItem('ousl_fin_sync_room') || 'ousl-finance-personal-os';
-    } catch {
-      return 'ousl-finance-personal-os';
-    }
-  });
-  const [savedFirebaseConfig, setSavedFirebaseConfig] = useState(() => {
-    try {
-      const raw = localStorage.getItem('ousl_fin_fb_config');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [roomInputText, setRoomInputText] = useState(syncRoomId);
-  const [configInputText, setConfigInputText] = useState(() => {
-    try {
-      return localStorage.getItem('ousl_fin_fb_config') || '';
-    } catch {
-      return '';
-    }
-  });
-
   // AIRA AI Assistant State (Gemini / Groq / OpenAI)
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
@@ -1028,284 +1050,11 @@ useEffect(() => {
   useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
   useEffect(() => localStorage.setItem('ousl_fin_astro_sync_v1', JSON.stringify(astroSyncData)), [astroSyncData]);
 
-  // --- REALTIME DB SYNC FOR PARENT VIEW & AUTO-PUSH FROM ADMIN ---
-  useEffect(() => {
-    if (RTDB_BASE_URL.includes("YOUR-PROJECT-ID")) return;
-    const studentsUrl = `${RTDB_BASE_URL}/it_students_public.json`;
-
-    if (isParentView) {
-      const fetchParentStudents = async () => {
-        try {
-          const res = await fetch(studentsUrl);
-          if (!res.ok) return;
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            setItStudents(data);
-          }
-        } catch (err) {
-          console.error("Parent student fetch error:", err);
-        }
-      };
-      fetchParentStudents();
-      const poll = setInterval(fetchParentStudents, 10000);
-      return () => clearInterval(poll);
-    } else {
-      fetch(studentsUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(itStudents),
-      }).catch(() => {});
-    }
-  }, [itStudents, isParentView]);
-
   useEffect(() => {
     aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [aiMessages, aiDrawerOpen]);
 
   // --- FIREBASE FIRESTORE REAL-TIME SYNC ---
-  const pushLocalStateToFirestore = async (dbInstance, room, silent = true) => {
-    if (!dbInstance || !room) return;
-    try {
-      setSyncStatus('syncing');
-      const docRef = doc(dbInstance, 'task_os_rooms', room);
-      await setDoc(
-        docRef,
-        {
-          updatedAt: new Date().toISOString(),
-          subjects,
-          itStudents,
-          itTasks,
-          itComplaints,
-          workTasks,
-          dailyHabits,
-          weeklyTodo,
-          everydayHabits,
-          monthlyTasks,
-          quarterlyTasks,
-          semiAnnualTasks,
-          annuallyTasks,
-          pushSubscriptions,
-          astrologyData: astroSyncData,
-          aiConfig: { provider: aiProvider, apiKey: aiApiKey },
-        },
-        { merge: true }
-      );
-      setSyncStatus('synced');
-      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      if (!silent) showToast('Pushed local data to Cloud!');
-    } catch (err) {
-      setSyncStatus('error');
-      setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
-    }
-  };
-
-  // --- AUTO-IMPORT GOOGLE FORM COMPLAINTS FROM FIREBASE REALTIME DB ---
-  useEffect(() => {
-    const RTDB_COMPLAINTS_URL =
-      "https://task-management-system-dd988-default-rtdb.firebaseio.com/external_it_complaints.json";
-
-    if (RTDB_COMPLAINTS_URL.includes("YOUR-PROJECT-ID")) return;
-
-    const syncExternalComplaints = async () => {
-      try {
-        const res = await fetch(RTDB_COMPLAINTS_URL);
-        if (!res.ok) return;
-        const raw = await res.json();
-        if (!raw || typeof raw !== "object") return;
-
-        const incomingList = Object.entries(raw).map(([pushKey, item]) => ({
-          id: item.externalId || `gf-${pushKey}`,
-          studentName: item.studentName || "Unknown Student",
-          grade: item.grade || "Grade 8",
-          date: item.date || new Date().toISOString().slice(0, 10),
-          issue: item.issue || "",
-          actionTaken: item.actionTaken || "Submitted via Google Form",
-          status: item.status || "Open",
-        }));
-
-        setItComplaints((prev) => {
-          const existingIds = new Set(prev.map((c) => c.id));
-          const brandNew = incomingList.filter((c) => !existingIds.has(c.id));
-          if (brandNew.length === 0) return prev;
-          showToast(`${brandNew.length} new Google Form complaint(s) synced!`);
-          return [...brandNew, ...prev];
-        });
-      } catch (err) {
-        console.error("Google Form complaint sync error:", err);
-      }
-    };
-
-    syncExternalComplaints();
-    const timer = setInterval(syncExternalComplaints, 15000); // Every 15s check pannum
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (!savedFirebaseConfig || !syncRoomId) {
-      setSyncStatus('offline');
-      return;
-    }
-    let unsubscribe = () => {};
-    try {
-      setSyncStatus('connecting');
-      setSyncErrorMsg('');
-      const appName = `task-os-${savedFirebaseConfig.projectId || 'default'}`;
-      const existing = getApps().find((a) => a.name === appName);
-      const fbApp = existing ? getApp(appName) : initializeApp(savedFirebaseConfig, appName);
-      const db = getFirestore(fbApp);
-      dbRef.current = db;
-
-      const docRef = doc(db, 'task_os_rooms', syncRoomId);
-      unsubscribe = onSnapshot(
-        docRef,
-        (snap) => {
-          if (snap.metadata?.hasPendingWrites) return;
-          if (snap.exists()) {
-            const data = snap.data();
-            isRemoteUpdateRef.current = true;
-            hasPulledCloudRef.current = true;
-            if (Array.isArray(data.subjects)) setSubjects(data.subjects);
-            if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
-            if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
-            if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
-            if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
-            if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
-            if (data.weeklyTodo && typeof data.weeklyTodo === 'object') setWeeklyTodo(data.weeklyTodo);
-            if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
-            if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
-            if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
-            if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
-            if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
-            if (Array.isArray(data.pushSubscriptions)) {
-              setPushSubscriptions(data.pushSubscriptions);
-              if (data.pushSubscriptions.length > 0) setPushStatus('subscribed');
-            }
-            if (data.astrologyData) { // <-- idha puthusa add pannunga
-              setAstroSyncData(data.astrologyData);
-            }
-            if (data.aiConfig && typeof data.aiConfig === 'object') {
-              if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
-              if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
-            }
-            setSyncStatus('synced');
-            setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-            setTimeout(() => {
-              isRemoteUpdateRef.current = false;
-            }, 1200);
-          } else {
-            hasPulledCloudRef.current = true;
-            pushLocalStateToFirestore(db, syncRoomId, true);
-          }
-        },
-        (err) => {
-          setSyncStatus('error');
-          setSyncErrorMsg(err?.message || 'Firestore listener error. Check Firestore rules.');
-        }
-      );
-    } catch (err) {
-      setSyncStatus('error');
-      setSyncErrorMsg(err?.message || 'Invalid Firebase configuration.');
-    }
-
-    return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
-    };
-  }, [savedFirebaseConfig, syncRoomId]);
-
-  // Debounced auto-push on local state changes
-  useEffect(() => {
-    if (!dbRef.current || !savedFirebaseConfig || !hasPulledCloudRef.current || isRemoteUpdateRef.current) return;
-    const timer = setTimeout(() => {
-      pushLocalStateToFirestore(dbRef.current, syncRoomId, true);
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [
-    subjects,
-    itStudents,
-    itTasks,
-    itComplaints,
-    workTasks,
-    dailyHabits,
-    weeklyTodo,
-    everydayHabits,
-    monthlyTasks,
-    quarterlyTasks,
-    semiAnnualTasks,
-    annuallyTasks,
-    pushSubscriptions,
-    astroSyncData,
-    aiProvider,
-    aiApiKey,
-  ]);
-
-  const handleSaveCloudConfig = (e) => {
-    e.preventDefault();
-    setSyncErrorMsg('');
-    const cleanedRoom = roomInputText.trim() || 'ousl-finance-personal-os';
-    try {
-      const raw = configInputText.trim();
-      const jsonNormalized = raw
-        .replace(/const\s+\w+\s*=\s*/g, '')
-        .replace(/;+\s*$/g, '')
-        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
-        .replace(/'/g, '"');
-      const parsed = JSON.parse(jsonNormalized);
-      if (!parsed.apiKey || !parsed.projectId) {
-        throw new Error('Config must include at least apiKey and projectId.');
-      }
-      localStorage.setItem('ousl_fin_fb_config', JSON.stringify(parsed));
-      localStorage.setItem('ousl_fin_sync_room', cleanedRoom);
-      setSyncRoomId(cleanedRoom);
-      setSavedFirebaseConfig(parsed);
-      setSyncModalOpen(false);
-      showToast('Connected to Firebase Cloud Sync!');
-    } catch (err) {
-      setSyncErrorMsg(`Could not parse Firebase config: ${err.message}`);
-    }
-  };
-
-  const handleForcePullFromCloud = async () => {
-    if (!dbRef.current || !syncRoomId) return;
-    try {
-      setSyncStatus('syncing');
-      const docRef = doc(dbRef.current, 'task_os_rooms', syncRoomId);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        isRemoteUpdateRef.current = true;
-        hasPulledCloudRef.current = true;
-        if (Array.isArray(data.subjects)) setSubjects(data.subjects);
-        if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
-        if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
-        if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
-        if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
-        if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
-        if (data.weeklyTodo) setWeeklyTodo(data.weeklyTodo);
-        if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
-        if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
-        if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
-        if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
-        if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
-        if (Array.isArray(data.pushSubscriptions)) setPushSubscriptions(data.pushSubscriptions);
-        if (data.astrologyData) setAstroSyncData(data.astrologyData);
-        if (data.aiConfig && typeof data.aiConfig === 'object') {
-          if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
-          if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
-        }
-        setSyncStatus('synced');
-        showToast('Pulled latest tasks from Cloud!');
-        setTimeout(() => {
-          isRemoteUpdateRef.current = false;
-        }, 1200);
-      } else {
-        setSyncStatus('synced');
-        showToast('No cloud document found yet for this Room ID.');
-      }
-    } catch (err) {
-      setSyncStatus('error');
-      setSyncErrorMsg(err?.message || 'Pull failed');
-    }
-  };
 
   const handleImportJSON = (e) => {
     const file = e.target.files?.[0];
