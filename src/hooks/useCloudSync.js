@@ -96,13 +96,16 @@ export function useCloudSync({
     }
   });
 
-  const getUserDocRef = useCallback(
-    (dbInstance, uid) => {
-      if (!dbInstance || !uid) return null;
-      return doc(dbInstance, 'users', uid, 'task_os', 'main');
-    },
-    []
-  );
+  const activeUidRef = useRef(null);
+  activeUidRef.current = currentUser?.uid || null;
+
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  const getUserDocRef = useCallback((dbInstance, uid) => {
+    if (!dbInstance || !uid) return null;
+    return doc(dbInstance, 'users', uid, 'task_os', 'main');
+  }, []);
 
   const latestStateRef = useRef({});
   latestStateRef.current = {
@@ -124,64 +127,69 @@ export function useCloudSync({
     aiApiKey,
   };
 
-  const applyCloudPayload = useCallback((data) => {
-    if (!data || typeof data !== 'object') return;
-    isRemoteUpdateRef.current = true;
-    hasPulledCloudRef.current = true;
+  const applyCloudPayload = useCallback(
+    (data) => {
+      if (!data || typeof data !== 'object') return;
+      isRemoteUpdateRef.current = true;
+      hasPulledCloudRef.current = true;
 
-    if (Array.isArray(data.subjects)) setSubjects(data.subjects);
-    if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
-    if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
-    if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
-    if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
-    if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
-    if (data.weeklyTodo && typeof data.weeklyTodo === 'object') setWeeklyTodo(data.weeklyTodo);
-    if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
-    if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
-    if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
-    if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
-    if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
-    if (Array.isArray(data.pushSubscriptions)) {
-      setPushSubscriptions(data.pushSubscriptions);
-      if (data.pushSubscriptions.length > 0 && typeof setPushStatus === 'function') {
-        setPushStatus('subscribed');
+      if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+      if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
+      if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
+      if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
+      if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+      if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
+      if (data.weeklyTodo && typeof data.weeklyTodo === 'object') setWeeklyTodo(data.weeklyTodo);
+      if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
+      if (Array.isArray(data.monthlyTasks)) setMonthlyTasks(data.monthlyTasks);
+      if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
+      if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
+      if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+      if (Array.isArray(data.pushSubscriptions)) {
+        setPushSubscriptions(data.pushSubscriptions);
+        if (data.pushSubscriptions.length > 0 && typeof setPushStatus === 'function') {
+          setPushStatus('subscribed');
+        }
       }
-    }
-    if (data.astrologyData) setAstroSyncData(data.astrologyData);
-    if (data.aiConfig && typeof data.aiConfig === 'object') {
-      if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
-      if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
-    }
+      if (data.astrologyData) setAstroSyncData(data.astrologyData);
+      if (data.aiConfig && typeof data.aiConfig === 'object') {
+        if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
+        if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
+      }
 
-    setSyncStatus('synced');
-    setSyncErrorMsg('');
-    setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setSyncStatus('synced');
+      setSyncErrorMsg('');
+      setLastSyncedAt(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
 
-    setTimeout(() => {
-      isRemoteUpdateRef.current = false;
-    }, 300);
-  }, [
-    setSubjects,
-    setItStudents,
-    setItTasks,
-    setItComplaints,
-    setWorkTasks,
-    setDailyHabits,
-    setWeeklyTodo,
-    setEverydayHabits,
-    setMonthlyTasks,
-    setQuarterlyTasks,
-    setSemiAnnualTasks,
-    setAnnuallyTasks,
-    setPushSubscriptions,
-    setPushStatus,
-    setAstroSyncData,
-    setAiProvider,
-    setAiApiKey,
-  ]);
+      setTimeout(() => {
+        isRemoteUpdateRef.current = false;
+      }, 300);
+    },
+    [
+      setSubjects,
+      setItStudents,
+      setItTasks,
+      setItComplaints,
+      setWorkTasks,
+      setDailyHabits,
+      setWeeklyTodo,
+      setEverydayHabits,
+      setMonthlyTasks,
+      setQuarterlyTasks,
+      setSemiAnnualTasks,
+      setAnnuallyTasks,
+      setPushSubscriptions,
+      setPushStatus,
+      setAstroSyncData,
+      setAiProvider,
+      setAiApiKey,
+    ]
+  );
 
   const pushLocalStateToFirestore = useCallback(
-    async (dbInstance = dbRef.current, uid = currentUser?.uid, silent = true) => {
+    async (dbInstance = dbRef.current, uid = activeUidRef.current, silent = true) => {
       if (!dbInstance || !uid) return;
       const snapState = latestStateRef.current;
       if (!silent) setSyncStatus('syncing');
@@ -211,15 +219,21 @@ export function useCloudSync({
         );
         setSyncStatus('synced');
         setSyncErrorMsg('');
-        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-        if (!silent && typeof showToast === 'function') showToast('Pushed local data to Cloud!');
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        );
+        if (!silent && typeof showToastRef.current === 'function') {
+          showToastRef.current('Pushed local data to Cloud!');
+        }
       } catch (err) {
         setSyncStatus('error');
         setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
-        if (!silent && typeof showToast === 'function') showToast('Cloud push error: ' + (err?.message || 'Check rules'));
+        if (!silent && typeof showToastRef.current === 'function') {
+          showToastRef.current('Cloud push error: ' + (err?.message || 'Check rules'));
+        }
       }
     },
-    [currentUser?.uid, getUserDocRef, showToast]
+    [getUserDocRef]
   );
 
   const handleGoogleSignIn = useCallback(async () => {
@@ -237,15 +251,17 @@ export function useCloudSync({
       if (!authInstance) throw new Error('Firebase Auth not initialized');
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(authInstance, provider);
-      if (typeof showToast === 'function') {
-        showToast(`Signed in as ${result.user?.displayName || result.user?.email || 'Google User'}`);
+      if (typeof showToastRef.current === 'function') {
+        showToastRef.current(`Signed in as ${result.user?.displayName || result.user?.email || 'Google User'}`);
       }
     } catch (err) {
       const msg = err?.message || 'Google sign-in failed';
       setSyncErrorMsg(msg);
-      if (typeof showToast === 'function') showToast('Sign-in error: ' + msg);
+      if (typeof showToastRef.current === 'function') {
+        showToastRef.current('Sign-in error: ' + msg);
+      }
     }
-  }, [savedFirebaseConfig, showToast]);
+  }, [savedFirebaseConfig]);
 
   const handleGoogleSignOut = useCallback(async () => {
     try {
@@ -254,11 +270,13 @@ export function useCloudSync({
       }
       hasPulledCloudRef.current = false;
       setSyncStatus('offline');
-      if (typeof showToast === 'function') showToast('Signed out from Google');
+      if (typeof showToastRef.current === 'function') {
+        showToastRef.current('Signed out from Google');
+      }
     } catch (err) {
       setSyncErrorMsg(err?.message || 'Sign-out failed');
     }
-  }, [showToast]);
+  }, []);
 
   const handleSaveCloudConfig = (e) => {
     e.preventDefault();
@@ -281,25 +299,31 @@ export function useCloudSync({
       setSyncRoomId(cleanedRoom);
       setSavedFirebaseConfig(parsed);
       setSyncModalOpen(false);
-      if (typeof showToast === 'function') showToast('Connected to Firebase Cloud Sync!');
+      if (typeof showToastRef.current === 'function') {
+        showToastRef.current('Connected to Firebase Cloud Sync!');
+      }
     } catch (err) {
       setSyncErrorMsg(`Could not parse Firebase config: ${err.message}`);
     }
   };
 
   const handleForcePullFromCloud = async () => {
-    if (!dbRef.current || !currentUser?.uid) return;
+    if (!dbRef.current || !activeUidRef.current) return;
     setSyncStatus('syncing');
     try {
-      const docRef = getUserDocRef(dbRef.current, currentUser.uid);
+      const docRef = getUserDocRef(dbRef.current, activeUidRef.current);
       const snap = await getDoc(docRef);
       if (snap.exists()) {
         applyCloudPayload(snap.data());
-        if (typeof showToast === 'function') showToast('Pulled latest tasks from Cloud!');
+        if (typeof showToastRef.current === 'function') {
+          showToastRef.current('Pulled latest tasks from Cloud!');
+        }
       } else {
         hasPulledCloudRef.current = true;
         setSyncStatus('synced');
-        if (typeof showToast === 'function') showToast('No cloud document found yet for this account.');
+        if (typeof showToastRef.current === 'function') {
+          showToastRef.current('No cloud document found yet for this account.');
+        }
       }
     } catch (err) {
       setSyncStatus('error');
@@ -334,7 +358,7 @@ export function useCloudSync({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(itStudents),
     }).catch(() => {});
-  }, [itStudents, isParentView, rtdbBaseUrl]);
+  }, [itStudents, isParentView, rtdbBaseUrl, setItStudents]);
 
   useEffect(() => {
     if (!savedFirebaseConfig) {
@@ -373,7 +397,8 @@ export function useCloudSync({
   }, [savedFirebaseConfig]);
 
   useEffect(() => {
-    if (!dbRef.current || !currentUser?.uid) return;
+    const uid = currentUser?.uid;
+    if (!dbRef.current || !uid) return;
 
     let unsubscribeSnap = () => {};
     let cancelled = false;
@@ -383,7 +408,7 @@ export function useCloudSync({
       setSyncErrorMsg('');
       hasPulledCloudRef.current = false;
 
-      const userDocRef = getUserDocRef(dbRef.current, currentUser.uid);
+      const userDocRef = getUserDocRef(dbRef.current, uid);
 
       try {
         const existingSnap = await getDoc(userDocRef);
@@ -401,8 +426,10 @@ export function useCloudSync({
           }
         }
       } catch {
-        // Ignore legacy migration read errors; live listener below will handle user doc
+        // Ignore legacy migration read errors; live listener below handles user doc
       }
+
+      if (cancelled) return;
 
       unsubscribeSnap = onSnapshot(
         userDocRef,
@@ -413,7 +440,10 @@ export function useCloudSync({
           } else {
             hasPulledCloudRef.current = true;
             setSyncStatus('synced');
-            pushLocalStateToFirestore(dbRef.current, currentUser.uid, true);
+            setLastSyncedAt(
+              new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            );
+            pushLocalStateToFirestore(dbRef.current, uid, true);
           }
         },
         (err) => {
@@ -433,9 +463,10 @@ export function useCloudSync({
   }, [currentUser?.uid, syncRoomId, getUserDocRef, applyCloudPayload, pushLocalStateToFirestore]);
 
   useEffect(() => {
+    const uid = currentUser?.uid;
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && dbRef.current && currentUser?.uid) {
-        getDoc(getUserDocRef(dbRef.current, currentUser.uid))
+      if (document.visibilityState === 'visible' && dbRef.current && uid) {
+        getDoc(getUserDocRef(dbRef.current, uid))
           .then((snap) => {
             if (snap.exists() && !snap.metadata?.hasPendingWrites) {
               applyCloudPayload(snap.data());
@@ -449,9 +480,10 @@ export function useCloudSync({
   }, [currentUser?.uid, getUserDocRef, applyCloudPayload]);
 
   useEffect(() => {
+    const uid = currentUser?.uid;
     if (
       !dbRef.current ||
-      !currentUser?.uid ||
+      !uid ||
       !savedFirebaseConfig ||
       !hasPulledCloudRef.current ||
       isRemoteUpdateRef.current
@@ -460,7 +492,7 @@ export function useCloudSync({
     }
     if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     pushTimerRef.current = setTimeout(() => {
-      pushLocalStateToFirestore(dbRef.current, currentUser.uid, true);
+      pushLocalStateToFirestore(dbRef.current, uid, true);
     }, 400);
     return () => {
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
