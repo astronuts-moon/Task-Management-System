@@ -33,6 +33,7 @@ import {
   Plus,
 } from 'lucide-react';
 
+import AuthPage from './components/AuthPage';
 import AstrologyPanchangamTab from './AstrologyPanchangamTab';
 import { useCloudSync } from './hooks/useCloudSync';
 import OuslClassTab from './tabs/OuslClassTab';
@@ -81,6 +82,13 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [astroSyncData, setAstroSyncData] = useState(() => loadState('ousl_fin_astro_sync_v1', null));
+
+  const [tmsUser, setTmsUser] = useState(() => loadState('tms_active_user_v1', null));
+  const handleTmsLogout = () => {
+    localStorage.removeItem('tms_active_user_v1');
+    setTmsUser(null);
+    showToast('Logged out from TMS');
+  };
 
   const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const isParentView = urlParams.get('view') === 'parent';
@@ -923,6 +931,18 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     );
   }
 
+  if (!tmsUser) {
+    return (
+      <AuthPage
+        firestoreDb={dbRef.current}
+        onAuthSuccess={(userObj) => {
+          setTmsUser(userObj);
+          showToast(`Welcome, ${userObj.username}!`);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-14">
       {toastMessage && (
@@ -1518,6 +1538,17 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
             </div>
 
             <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+              {tmsUser && (
+                <button
+                  type="button"
+                  onClick={handleTmsLogout}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition"
+                  title="Logout from TMS"
+                >
+                  <span>@{tmsUser.username}</span>
+                  <span className="text-[10px] font-extrabold">(Logout)</span>
+                </button>
+              )}
               {currentUser ? (
                 <button
                   type="button"
