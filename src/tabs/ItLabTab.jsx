@@ -3,7 +3,7 @@ import { ClipboardCheck, Plus, Trash2, FileText, MessageSquareWarning, RefreshCw
 import { STATUS_BADGE_STYLES, generateNextUniqueId } from '../constants/tmsData';
 
 const PARENT_COMPLAINT_CSV_URL =
-  'https://docs.google.com/spreadsheets/d/1xwwcPHdM7KfeXAWGY47M7TGq37stol2VLSc565wdoYo/gviz/tq?tqx=out:csv&sheet=Form%20Responses%201';
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vSb3KI2ffrcbRCU9TQSlzBZWfJf3h2YA0gLFkYKa6nVxMyR6JJZzWg8CXQ1EUsgAACfUZKabA0ejjSq/pub?gid=1339985776&single=true&output=csv';
 
 function parseCsvRows(csvText) {
   const rows = [];
