@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+} from 'firebase/auth';
 
 const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "AIzaSyBjzw6hS7n1TzER6wFinC8m80K6kOQLNHo",
@@ -51,9 +58,13 @@ export function useCloudSync({
   showToast,
 }) {
   const dbRef = useRef(null);
+  const authRef = useRef(null);
   const isRemoteUpdateRef = useRef(false);
   const hasPulledCloudRef = useRef(false);
+  const pushTimerRef = useRef(null);
 
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState('offline');
   const [lastSyncedAt, setLastSyncedAt] = useState('');
@@ -85,7 +96,35 @@ export function useCloudSync({
     }
   });
 
-  const applyCloudPayload = (data) => {
+  const getUserDocRef = useCallback(
+    (dbInstance, uid) => {
+      if (!dbInstance || !uid) return null;
+      return doc(dbInstance, 'users', uid, 'task_os', 'main');
+    },
+    []
+  );
+
+  const latestStateRef = useRef({});
+  latestStateRef.current = {
+    subjects,
+    itStudents,
+    itTasks,
+    itComplaints,
+    workTasks,
+    dailyHabits,
+    weeklyTodo,
+    everydayHabits,
+    monthlyTasks,
+    quarterlyTasks,
+    semiAnnualTasks,
+    annuallyTasks,
+    pushSubscriptions,
+    astroSyncData,
+    aiProvider,
+    aiApiKey,
+  };
+
+  const applyCloudPayload = useCallback((data) => {
     if (!data || typeof data !== 'object') return;
     isRemoteUpdateRef.current = true;
     hasPulledCloudRef.current = true;
@@ -115,49 +154,111 @@ export function useCloudSync({
     }
 
     setSyncStatus('synced');
-    setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    setSyncErrorMsg('');
+    setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+
     setTimeout(() => {
       isRemoteUpdateRef.current = false;
-    }, 1500);
-  };
+    }, 300);
+  }, [
+    setSubjects,
+    setItStudents,
+    setItTasks,
+    setItComplaints,
+    setWorkTasks,
+    setDailyHabits,
+    setWeeklyTodo,
+    setEverydayHabits,
+    setMonthlyTasks,
+    setQuarterlyTasks,
+    setSemiAnnualTasks,
+    setAnnuallyTasks,
+    setPushSubscriptions,
+    setPushStatus,
+    setAstroSyncData,
+    setAiProvider,
+    setAiApiKey,
+  ]);
 
-  const pushLocalStateToFirestore = async (dbInstance = dbRef.current, room = syncRoomId, silent = true) => {
-    if (!dbInstance || !room) return;
-    if (!silent) setSyncStatus('syncing');
-    try {
-      const docRef = doc(dbInstance, 'task_os_rooms', room);
-      await setDoc(
-        docRef,
-        {
-          updatedAt: new Date().toISOString(),
-          subjects,
-          itStudents,
-          itTasks,
-          itComplaints,
-          workTasks,
-          dailyHabits,
-          weeklyTodo,
-          everydayHabits,
-          monthlyTasks,
-          quarterlyTasks,
-          semiAnnualTasks,
-          annuallyTasks,
-          pushSubscriptions,
-          astrologyData: astroSyncData,
-          aiConfig: { provider: aiProvider, apiKey: aiApiKey },
-        },
-        { merge: true }
-      );
-      setSyncStatus('synced');
-      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      if (!silent) showToast('Pushed local data to Cloud!');
-    } catch (err) {
-      if (!silent) {
+  const pushLocalStateToFirestore = useCallback(
+    async (dbInstance = dbRef.current, uid = currentUser?.uid, silent = true) => {
+      if (!dbInstance || !uid) return;
+      const snapState = latestStateRef.current;
+      if (!silent) setSyncStatus('syncing');
+      try {
+        const docRef = getUserDocRef(dbInstance, uid);
+        await setDoc(
+          docRef,
+          {
+            updatedAt: new Date().toISOString(),
+            subjects: snapState.subjects,
+            itStudents: snapState.itStudents,
+            itTasks: snapState.itTasks,
+            itComplaints: snapState.itComplaints,
+            workTasks: snapState.workTasks,
+            dailyHabits: snapState.dailyHabits,
+            weeklyTodo: snapState.weeklyTodo,
+            everydayHabits: snapState.everydayHabits,
+            monthlyTasks: snapState.monthlyTasks,
+            quarterlyTasks: snapState.quarterlyTasks,
+            semiAnnualTasks: snapState.semiAnnualTasks,
+            annuallyTasks: snapState.annuallyTasks,
+            pushSubscriptions: snapState.pushSubscriptions,
+            astrologyData: snapState.astroSyncData,
+            aiConfig: { provider: snapState.aiProvider, apiKey: snapState.aiApiKey },
+          },
+          { merge: true }
+        );
+        setSyncStatus('synced');
+        setSyncErrorMsg('');
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        if (!silent && typeof showToast === 'function') showToast('Pushed local data to Cloud!');
+      } catch (err) {
         setSyncStatus('error');
         setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
+        if (!silent && typeof showToast === 'function') showToast('Cloud push error: ' + (err?.message || 'Check rules'));
       }
+    },
+    [currentUser?.uid, getUserDocRef, showToast]
+  );
+
+  const handleGoogleSignIn = useCallback(async () => {
+    setSyncErrorMsg('');
+    try {
+      let authInstance = authRef.current;
+      if (!authInstance && savedFirebaseConfig) {
+        const appName = `task-os-${savedFirebaseConfig.projectId || 'default'}`;
+        const existing = getApps().find((a) => a.name === appName);
+        const fbApp = existing ? getApp(appName) : initializeApp(savedFirebaseConfig, appName);
+        authInstance = getAuth(fbApp);
+        dbRef.current = getFirestore(fbApp);
+        authRef.current = authInstance;
+      }
+      if (!authInstance) throw new Error('Firebase Auth not initialized');
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(authInstance, provider);
+      if (typeof showToast === 'function') {
+        showToast(`Signed in as ${result.user?.displayName || result.user?.email || 'Google User'}`);
+      }
+    } catch (err) {
+      const msg = err?.message || 'Google sign-in failed';
+      setSyncErrorMsg(msg);
+      if (typeof showToast === 'function') showToast('Sign-in error: ' + msg);
     }
-  };
+  }, [savedFirebaseConfig, showToast]);
+
+  const handleGoogleSignOut = useCallback(async () => {
+    try {
+      if (authRef.current) {
+        await signOut(authRef.current);
+      }
+      hasPulledCloudRef.current = false;
+      setSyncStatus('offline');
+      if (typeof showToast === 'function') showToast('Signed out from Google');
+    } catch (err) {
+      setSyncErrorMsg(err?.message || 'Sign-out failed');
+    }
+  }, [showToast]);
 
   const handleSaveCloudConfig = (e) => {
     e.preventDefault();
@@ -176,27 +277,29 @@ export function useCloudSync({
       }
       localStorage.setItem('ousl_fin_fb_config', JSON.stringify(parsed));
       localStorage.setItem('ousl_fin_sync_room', cleanedRoom);
+      hasPulledCloudRef.current = false;
       setSyncRoomId(cleanedRoom);
       setSavedFirebaseConfig(parsed);
       setSyncModalOpen(false);
-      showToast('Connected to Firebase Cloud Sync!');
+      if (typeof showToast === 'function') showToast('Connected to Firebase Cloud Sync!');
     } catch (err) {
       setSyncErrorMsg(`Could not parse Firebase config: ${err.message}`);
     }
   };
 
   const handleForcePullFromCloud = async () => {
-    if (!dbRef.current || !syncRoomId) return;
+    if (!dbRef.current || !currentUser?.uid) return;
     setSyncStatus('syncing');
     try {
-      const docRef = doc(dbRef.current, 'task_os_rooms', syncRoomId);
+      const docRef = getUserDocRef(dbRef.current, currentUser.uid);
       const snap = await getDoc(docRef);
       if (snap.exists()) {
         applyCloudPayload(snap.data());
-        showToast('Pulled latest tasks from Cloud!');
+        if (typeof showToast === 'function') showToast('Pulled latest tasks from Cloud!');
       } else {
+        hasPulledCloudRef.current = true;
         setSyncStatus('synced');
-        showToast('No cloud document found yet for this Room ID.');
+        if (typeof showToast === 'function') showToast('No cloud document found yet for this account.');
       }
     } catch (err) {
       setSyncStatus('error');
@@ -234,24 +337,75 @@ export function useCloudSync({
   }, [itStudents, isParentView, rtdbBaseUrl]);
 
   useEffect(() => {
-    if (!savedFirebaseConfig || !syncRoomId) {
+    if (!savedFirebaseConfig) {
+      setAuthLoading(false);
       setSyncStatus('offline');
       return;
     }
 
-    let unsubscribe = () => {};
+    let unsubscribeAuth = () => {};
     try {
-      setSyncStatus('connecting');
-      setSyncErrorMsg('');
       const appName = `task-os-${savedFirebaseConfig.projectId || 'default'}`;
       const existing = getApps().find((a) => a.name === appName);
       const fbApp = existing ? getApp(appName) : initializeApp(savedFirebaseConfig, appName);
+      const auth = getAuth(fbApp);
       const db = getFirestore(fbApp);
+      authRef.current = auth;
       dbRef.current = db;
 
-      const docRef = doc(db, 'task_os_rooms', syncRoomId);
-      unsubscribe = onSnapshot(
-        docRef,
+      unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+        setCurrentUser(user || null);
+        setAuthLoading(false);
+        if (!user) {
+          hasPulledCloudRef.current = false;
+          setSyncStatus('offline');
+        }
+      });
+    } catch (err) {
+      setAuthLoading(false);
+      setSyncStatus('error');
+      setSyncErrorMsg(err?.message || 'Firebase initialization failed.');
+    }
+
+    return () => {
+      if (typeof unsubscribeAuth === 'function') unsubscribeAuth();
+    };
+  }, [savedFirebaseConfig]);
+
+  useEffect(() => {
+    if (!dbRef.current || !currentUser?.uid) return;
+
+    let unsubscribeSnap = () => {};
+    let cancelled = false;
+
+    const startListener = async () => {
+      setSyncStatus('connecting');
+      setSyncErrorMsg('');
+      hasPulledCloudRef.current = false;
+
+      const userDocRef = getUserDocRef(dbRef.current, currentUser.uid);
+
+      try {
+        const existingSnap = await getDoc(userDocRef);
+        if (cancelled) return;
+
+        if (!existingSnap.exists() && syncRoomId) {
+          const legacySnap = await getDoc(doc(dbRef.current, 'task_os_rooms', syncRoomId));
+          if (cancelled) return;
+          if (legacySnap.exists()) {
+            await setDoc(userDocRef, {
+              ...legacySnap.data(),
+              migratedFromRoom: syncRoomId,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+      } catch {
+        // Ignore legacy migration read errors; live listener below will handle user doc
+      }
+
+      unsubscribeSnap = onSnapshot(
+        userDocRef,
         (snap) => {
           if (snap.metadata?.hasPendingWrites) return;
           if (snap.exists()) {
@@ -259,7 +413,7 @@ export function useCloudSync({
           } else {
             hasPulledCloudRef.current = true;
             setSyncStatus('synced');
-            pushLocalStateToFirestore(db, syncRoomId, true);
+            pushLocalStateToFirestore(dbRef.current, currentUser.uid, true);
           }
         },
         (err) => {
@@ -267,20 +421,21 @@ export function useCloudSync({
           setSyncErrorMsg(err?.message || 'Firestore listener error. Check Firestore rules.');
         }
       );
-    } catch (err) {
-      setSyncStatus('error');
-      setSyncErrorMsg(err?.message || 'Invalid Firebase configuration.');
-    }
+    };
+
+    startListener();
 
     return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
+      cancelled = true;
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+      if (typeof unsubscribeSnap === 'function') unsubscribeSnap();
     };
-  }, [savedFirebaseConfig, syncRoomId]);
+  }, [currentUser?.uid, syncRoomId, getUserDocRef, applyCloudPayload, pushLocalStateToFirestore]);
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && dbRef.current && syncRoomId) {
-        getDoc(doc(dbRef.current, 'task_os_rooms', syncRoomId))
+      if (document.visibilityState === 'visible' && dbRef.current && currentUser?.uid) {
+        getDoc(getUserDocRef(dbRef.current, currentUser.uid))
           .then((snap) => {
             if (snap.exists() && !snap.metadata?.hasPendingWrites) {
               applyCloudPayload(snap.data());
@@ -291,14 +446,25 @@ export function useCloudSync({
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [syncRoomId]);
+  }, [currentUser?.uid, getUserDocRef, applyCloudPayload]);
 
   useEffect(() => {
-    if (!dbRef.current || !savedFirebaseConfig || !hasPulledCloudRef.current || isRemoteUpdateRef.current) return;
-    const timer = setTimeout(() => {
-      pushLocalStateToFirestore(dbRef.current, syncRoomId, true);
-    }, 1500);
-    return () => clearTimeout(timer);
+    if (
+      !dbRef.current ||
+      !currentUser?.uid ||
+      !savedFirebaseConfig ||
+      !hasPulledCloudRef.current ||
+      isRemoteUpdateRef.current
+    ) {
+      return;
+    }
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = setTimeout(() => {
+      pushLocalStateToFirestore(dbRef.current, currentUser.uid, true);
+    }, 400);
+    return () => {
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    };
   }, [
     subjects,
     itStudents,
@@ -317,11 +483,16 @@ export function useCloudSync({
     aiProvider,
     aiApiKey,
     savedFirebaseConfig,
-    syncRoomId,
+    currentUser?.uid,
+    pushLocalStateToFirestore,
   ]);
 
   return {
     dbRef,
+    currentUser,
+    authLoading,
+    handleGoogleSignIn,
+    handleGoogleSignOut,
     syncModalOpen,
     setSyncModalOpen,
     syncStatus,

@@ -202,6 +202,10 @@ export default function App() {
     aiApiKey,
     setAiApiKey,
     showToast,
+    currentUser,
+    authLoading,
+    handleGoogleSignIn,
+    handleGoogleSignOut,
   });
 
   const rankedItStudents = useMemo(() => computeGradeRankedStudents(itStudents), [itStudents]);
@@ -1387,6 +1391,27 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
           </div>
         );
       })()}
+
+      {currentUser ? (
+        <button
+          type="button"
+          onClick={handleGoogleSignOut}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition"
+          title={`Signed in as ${currentUser.email || currentUser.displayName}`}
+        >
+          <span>{currentUser.displayName || currentUser.email || 'Google Account'}</span>
+          <span className="text-[10px] text-rose-600 font-extrabold">(Sign Out)</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={authLoading}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm"
+        >
+          {authLoading ? 'Checking...' : 'Sign in with Google'}
+        </button>
+      )}
 
       {syncModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
