@@ -33,6 +33,8 @@ import {
   Plus,
 } from 'lucide-react';
 
+import { MoreVertical, UserCircle2, LogOut } from 'lucide-react'; // munnadi irukkura lucide-react import-la serthukkonga
+import ProfileVaultModal from './components/ProfileVaultModal';
 import AuthPage from './components/AuthPage';
 import AstrologyPanchangamTab from './AstrologyPanchangamTab';
 import { useCloudSync } from './hooks/useCloudSync';
@@ -217,6 +219,41 @@ export default function App() {
   });
 
   const rankedItStudents = useMemo(() => computeGradeRankedStudents(itStudents), [itStudents]);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [userProfile, setUserProfile] = useState(() => {
+    const saved = loadState('tms_user_profile_v1', {
+      fullName: 'Thevalingam Aravinth',
+      username: 'Aravinth',
+      role: 'Software engineer | Gold loan executive',
+      location: '88A, Vivehanadar street, Kanguveli , Muthur , Trincomalee',
+      phone: '',
+      email: '',
+      bio: 'Software engineer and Gold loan executive.',
+      documents: [],
+    });
+
+    return {
+      fullName: saved?.fullName || 'Thevalingam Aravinth',
+      username: saved?.username || 'Aravinth',
+      role:
+        !saved?.role || saved.role.includes('Financial Recovery')
+          ? 'Software engineer | Gold loan executive'
+          : saved.role,
+      location:
+        !saved?.location || saved.location.toLowerCase().includes('uppuveli')
+          ? '88A, Vivehanadar street, Kanguveli , Muthur , Trincomalee'
+          : saved.location,
+      phone: saved?.phone || '',
+      email: saved?.email || '',
+      bio: saved?.bio || 'Software engineer and Gold loan executive.',
+      documents: Array.isArray(saved?.documents) ? saved.documents : [],
+    };
+  });
+
+  useEffect(() => {
+    localStorage.setItem('tms_user_profile_v1', JSON.stringify(userProfile));
+  }, [userProfile]);
 
   useEffect(() => {
     if (!preselectedStudentId || rankedItStudents.length === 0) return;
@@ -1514,6 +1551,16 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
           </div>
         </div>
       )}
+      
+      <ProfileVaultModal
+            open={profileModalOpen}
+            onClose={() => setProfileModalOpen(false)}
+            profile={userProfile}
+            setProfile={setUserProfile}
+            tmsUsername={tmsUser?.username}
+            googleUser={currentUser}
+            showToast={showToast}
+            />
 
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1537,131 +1584,171 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-              {tmsUser && (
-                <button
-                  type="button"
-                  onClick={handleTmsLogout}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition"
-                  title="Logout from TMS"
-                >
-                  <span>@{tmsUser.username}</span>
-                  <span className="text-[10px] font-extrabold">(Logout)</span>
-                </button>
-              )}
-              {currentUser ? (
-                <button
-                  type="button"
-                  onClick={handleGoogleSignOut}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition"
-                  title={`Signed in as ${currentUser.email || currentUser.displayName}`}
-                >
-                  <span>{currentUser.displayName || currentUser.email || 'Google Account'}</span>
-                  <span className="text-[10px] text-rose-600 font-extrabold">(Sign Out)</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={authLoading}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm"
-                >
-                  {authLoading ? 'Checking...' : 'Sign in with Google'}
-                </button>
-              )}
-
-            
+           <div className="relative flex items-center gap-2 self-start md:self-auto">
+              {/* Compact Live Sync Badge */}
               <button
-                onClick={enableLockScreenPush}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                  pushStatus === 'subscribed'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                }`}
-              >
-                <span>
-                  {pushStatus === 'loading'
-                    ? 'Enabling...'
-                    : pushStatus === 'subscribed'
-                    ? 'Push Active'
-                    : 'Enable Lock-Screen Push'}
-                </span>
-              </button>
-
-              <button
-                onClick={sendTestLockScreenPush}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition"
-                title="Send Test Lock-Screen Notification"
-              >
-                Test Push
-              </button>
-
-              <button
+                type="button"
                 onClick={() => {
                   setRoomInputText(syncRoomId);
                   setSyncModalOpen(true);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
                   syncStatus === 'synced'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                    : syncStatus === 'syncing' || syncStatus === 'connecting'
-                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : syncStatus === 'error'
-                    ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
                 }`}
-                title="Configure Real-Time Cloud Sync between Laptop & Mobile"
+                title="Cloud Sync Status"
               >
-                {syncStatus === 'synced' ? (
-                  <>
-                    <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Live Synced {lastSyncedAt ? `(${lastSyncedAt})` : ''}</span>
-                  </>
-                ) : syncStatus === 'syncing' || syncStatus === 'connecting' ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
-                    <span>Syncing...</span>
-                  </>
-                ) : syncStatus === 'error' ? (
-                  <>
-                    <CloudOff className="w-3.5 h-3.5 text-rose-600" />
-                    <span>Sync Error - Fix</span>
-                  </>
-                ) : (
-                  <>
-                    <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Connect Cloud Sync</span>
-                  </>
-                )}
+                <Cloud className="w-3.5 h-3.5" />
+                <span>{syncStatus === 'synced' ? 'Live Synced' : 'Sync'}</span>
               </button>
 
+              {/* Profile Button */}
               <button
-                onClick={() => setConfirmResetOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                type="button"
+                onClick={() => setProfileModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition shadow-xs"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset Week
+                <UserCircle2 className="w-4 h-4 text-emerald-300" />
+                <span className="max-w-[140px] truncate">
+                  {userProfile?.fullName || tmsUser?.username || 'Profile'}
+                </span>
               </button>
 
+              {/* Three-Dot Menu Button */}
               <button
-                onClick={handleExportJSON}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition"
-                title="Download JSON Backup"
+                type="button"
+                onClick={() => setMoreMenuOpen((prev) => !prev)}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition"
+                aria-label="More options"
+                title="More actions"
               >
-                <Download className="w-3.5 h-3.5" />
-                Export
+                <MoreVertical className="w-4 h-4" />
               </button>
 
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                title="Restore JSON Backup"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Import
-              </button>
+              {moreMenuOpen && (
+                <div className="absolute right-0 top-12 z-50 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 space-y-1 text-xs">
+                  <div className="px-3 py-2 border-b border-slate-100">
+                    <p className="font-extrabold text-slate-800 truncate">
+                      {userProfile?.fullName || 'Thevalingam Aravinth'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 font-mono truncate">
+                      @{tmsUser?.username || 'Aravinth'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setProfileModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-slate-700 flex items-center gap-2"
+                  >
+                    <UserCircle2 className="w-4 h-4 text-indigo-600" /> Profile & Safe Folders
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      enableLockScreenPush();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-slate-700"
+                  >
+                    {pushStatus === 'subscribed' ? 'Push Active (Lock-Screen)' : 'Enable Lock-Screen Push'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      sendTestLockScreenPush();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-slate-700"
+                  >
+                    Send Test Push
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setRoomInputText(syncRoomId);
+                      setSyncModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-slate-700"
+                  >
+                    Cloud Sync Settings {lastSyncedAt ? `(${lastSyncedAt})` : ''}
+                  </button>
+
+                  <div className="border-t border-slate-100 my-1" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      handleExportJSON();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-slate-700"
+                  >
+                    Export JSON Backup
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-slate-700"
+                  >
+                    Import JSON Backup
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setConfirmResetOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 text-left font-semibold text-amber-700"
+                  >
+                    Reset Weekly Checkboxes
+                  </button>
+
+                  <div className="border-t border-slate-100 my-1" />
+
+                  {currentUser && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        handleGoogleSignOut();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-left font-bold text-rose-600 flex items-center gap-2"
+                    >
+                      <LogOut className="w-4 h-4" /> Google Sign Out
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      handleTmsLogout();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-left font-bold text-rose-600 flex items-center gap-2"
+                  >
+                    <LogOut className="w-4 h-4" /> Logout (@{tmsUser?.username || 'Aravinth'})
+                  </button>
+                </div>
+              )}
+
               <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-            </div>
+            </div> 
           </div>
 
           <nav className="flex overflow-x-auto no-scrollbar gap-1 pt-1">
