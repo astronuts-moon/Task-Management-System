@@ -1,6 +1,55 @@
-import React, { useState } from 'react';
-import { ClipboardCheck, Plus, Trash2, FileText, MessageSquareWarning } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { ClipboardCheck, Plus, Trash2, FileText, MessageSquareWarning, RefreshCw } from 'lucide-react';
 import { STATUS_BADGE_STYLES, generateNextUniqueId } from '../constants/tmsData';
+
+const PARENT_COMPLAINT_CSV_URL =
+  'https://docs.google.com/spreadsheets/d/1xwwcPHdM7KfeXAWGY47M7TGq37stol2VLSc565wdoYo/gviz/tq?tqx=out:csv&sheet=Form%20Responses%201';
+
+function parseCsvRows(csvText) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    const next = csvText[i + 1];
+
+    if (ch === '"' && inQuotes && next === '"') {
+      cell += '"';
+      i++;
+    } else if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (ch === ',' && !inQuotes) {
+      row.push(cell.trim());
+      cell = '';
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && next === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    if (row.some((c) => c !== '')) rows.push(row);
+  }
+  return rows;
+}
+
+function formatSheetTimestamp(rawTs) {
+  if (!rawTs) return new Date().toISOString().slice(0, 10);
+  const datePart = rawTs.split(' ')[0];
+  const parts = datePart.split('/');
+  if (parts.length === 3) {
+    const [m, d, y] = parts;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  return datePart;
+}
 
 export default function ItLabTab({
   rankedItStudents,
@@ -22,6 +71,85 @@ export default function ItLabTab({
   const [newComplaintGrade, setNewComplaintGrade] = useState('Grade 8');
   const [newComplaintIssue, setNewComplaintIssue] = useState('');
   const [newComplaintAction, setNewComplaintAction] = useState('');
+  const [syncingSheet, setSyncingSheet] = useState(false);
+
+  const syncComplaintsFromSheet = useCallback(
+    async (notify = false) => {
+      try {
+        setSyncingSheet(true);
+        const res = await fetch(`${PARENT_COMPLAINT_CSV_URL}&_t=${Date.now()}`);
+        if (!res.ok) throw new Error('Unable to fetch Parent Complaint Google Sheet');
+        const csvText = await res.text();
+        const rows = parseCsvRows(csvText);
+        if (rows.length <= 1) return;
+
+        const dataRows = rows.slice(1);
+        let addedCount = 0;
+
+        setItComplaints((prev) => {
+          const existingKeys = new Set(
+            prev.map((c) => `${(c.studentName || '').toLowerCase()}|${c.date}|${(c.issue || '').toLowerCase()}`)
+          );
+          const existingIds = new Set(prev.map((c) => c.id));
+          const incoming = [];
+
+          dataRows.forEach((cols, idx) => {
+            const [timestamp = '', studentName = '', phone = '', rawGrade = '', complaintText = ''] = cols;
+            if (!studentName && !complaintText) return;
+
+            const cleanName = studentName.trim();
+            const cleanIssue = complaintText.trim() || 'Parent feedback submitted';
+            const cleanDate = formatSheetTimestamp(timestamp);
+            const cleanGrade = /^\d+$/.test(rawGrade.trim())
+              ? `Grade ${rawGrade.trim()}`
+              : rawGrade.trim() || 'Grade 8';
+            const sheetRowId = `gsheet-${timestamp.trim()}-${cleanName}`;
+            const dedupeKey = `${cleanName.toLowerCase()}|${cleanDate}|${cleanIssue.toLowerCase()}`;
+            const altDedupeKey = `${cleanName.toLowerCase()}|${cleanDate}|${rawGrade.trim().toLowerCase()}`;
+
+            if (
+              existingIds.has(sheetRowId) ||
+              existingKeys.has(dedupeKey) ||
+              existingKeys.has(altDedupeKey)
+            ) {
+              return;
+            }
+
+            addedCount++;
+            incoming.push({
+              id: `${sheetRowId}-${idx}`,
+              studentName: cleanName,
+              phone: phone.trim(),
+              grade: cleanGrade,
+              date: cleanDate,
+              issue: cleanIssue,
+              actionTaken: `Parent Contact (${phone.trim() || 'N/A'}): ${cleanIssue}`,
+              status: 'Open',
+            });
+          });
+
+          return incoming.length > 0 ? [...incoming.reverse(), ...prev] : prev;
+        });
+
+        if (notify) {
+          showToast(
+            addedCount > 0
+              ? `Synced ${addedCount} new complaint(s) from Google Sheet!`
+              : 'Parent Complaint Google Sheet is up to date!'
+          );
+        }
+      } catch (err) {
+        if (notify) showToast('Sheet sync error: ' + err.message);
+      } finally {
+        setSyncingSheet(false);
+      }
+    },
+    [setItComplaints, showToast]
+  );
+
+  useEffect(() => {
+    syncComplaintsFromSheet(false);
+  }, [syncComplaintsFromSheet]);
 
   const handleAddItStudent = (e) => {
     e.preventDefault();
@@ -399,12 +527,24 @@ export default function ItLabTab({
         </div>
 
         <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
-          <div>
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <MessageSquareWarning className="w-4 h-4 text-rose-600" />
-              Student Complaints & Parent Follow-up Log
-            </h3>
-            <p className="text-xs text-slate-500">Record discipline, late homework, or parent communication</p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <MessageSquareWarning className="w-4 h-4 text-rose-600" />
+                Student Complaints & Parent Follow-up Log
+              </h3>
+              <p className="text-xs text-slate-500">Record discipline, late homework, or parent communication</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => syncComplaintsFromSheet(true)}
+              disabled={syncingSheet}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 shrink-0"
+              title="Sync latest rows from Parent Complaint Google Sheet"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingSheet ? 'animate-spin' : ''}`} />
+              {syncingSheet ? 'Syncing...' : 'Sync Sheet'}
+            </button>
           </div>
 
           <form onSubmit={handleAddItComplaint} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -454,8 +594,13 @@ export default function ItLabTab({
                 className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-start justify-between gap-3"
               >
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-extrabold text-slate-900">{c.studentName}</span>
+                    {c.phone && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200/80 text-slate-700 font-mono">
+                        {c.phone}
+                      </span>
+                    )}
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
                       {c.grade}
                     </span>
