@@ -25,6 +25,12 @@ import {
   Send,
   Settings2,
   Wand2,
+  ShieldAlert,
+  Circle,
+  CheckCircle2,
+  Calculator,
+  ShieldCheck,
+  Plus,
 } from 'lucide-react';
 
 import AstrologyPanchangamTab from './AstrologyPanchangamTab';
@@ -103,12 +109,27 @@ export default function App() {
 
   const [subjects, setSubjects] = useState(() => loadState('ousl_fin_subjects_v2', INITIAL_SUBJECTS));
   const [selectedSemester, setSelectedSemester] = useState(2);
-  const [newSubCode, setNewSubCode] = useState('');
-  const [newSubName, setNewSubName] = useState('');
-  const [newSubExamDate, setNewSubExamDate] = useState('2026-12-28');
   const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
   const [calculatorSubjectId, setCalculatorSubjectId] = useState(null);
   const [configuringSubjectId, setConfiguringSubjectId] = useState(null);
+
+  const [newSubCode, setNewSubCode] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [newSubExamDate, setNewSubExamDate] = useState('2026-12-30');
+  const [newSubComponents, setNewSubComponents] = useState([
+    'lecture',
+    'lab1',
+    'lab2',
+    'cat1',
+    'cat2',
+    'assessment',
+    'onlineQuiz',
+    'mockTest',
+    'finalExam',
+  ]);
+
+  const configuringSubject = subjects.find((s) => s.id === configuringSubjectId);
+  const calculatorSubject = subjects.find((s) => s.id === calculatorSubjectId);
 
   const [itStudents, setItStudents] = useState(() => loadState('ousl_fin_it_students_v1', INITIAL_IT_STUDENTS));
   const [itTasks, setItTasks] = useState(() => loadState('ousl_fin_it_tasks_v1', INITIAL_IT_TASKS));
@@ -644,6 +665,63 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     showToast('Subject removed.');
   };
 
+  const handleUpdateSubjectMark = (subjectId, field, value) => {
+    const numVal = value === '' ? 0 : Math.max(0, Number(value));
+    setSubjects((prev) =>
+      prev.map((sub) =>
+        sub.id === subjectId
+          ? {
+              ...sub,
+              marks: {
+                ...(sub.marks || {}),
+                [field]: numVal,
+              },
+            }
+          : sub
+      )
+    );
+  };
+
+  const handleUpdateExamDate = (subjectId, newDate) => {
+    setSubjects((prev) =>
+      prev.map((sub) => (sub.id === subjectId ? { ...sub, examDate: newDate } : sub))
+    );
+  };
+
+  const handleAddSubjectForm = (e) => {
+    e.preventDefault();
+    if (!newSubName.trim()) return;
+    const ordered = ALL_ACADEMIC_COMPONENTS.map((c) => c.key).filter(
+      (k) => newSubComponents.includes(k) || k === 'finalExam'
+    );
+    const initialStatuses = {};
+    ordered.forEach((k) => {
+      initialStatuses[k] = 'Pending';
+    });
+
+    const created = {
+      id: `sub-${Date.now()}`,
+      semester: selectedSemester,
+      code: newSubCode.trim().toUpperCase() || `EEI43${Math.floor(10 + Math.random() * 89)}`,
+      name: newSubName.trim(),
+      examDate: newSubExamDate || '2026-12-30',
+      enabledComponents: ordered,
+      marks: {
+        cat1: 0, cat2: 0, catCount: 2,
+        oq1: 0, oq2: 0, oqCount: 2,
+        mpMark: 0,
+        lab1: 0, lab2: 0, lab3: 0, lab4: 0, labCount: 2,
+      },
+      statuses: initialStatuses,
+    };
+
+    handleAddSubject(created);
+    setNewSubCode('');
+    setNewSubName('');
+    setShowAddSubjectModal(false);
+    showToast(`Added ${created.name} to Semester ${selectedSemester}!`);
+  };
+
   const toggleSubjectComponentEnabled = (subjectId, componentKey) => {
     if (componentKey === 'finalExam') return;
     setSubjects((prev) =>
@@ -667,50 +745,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     setSubjects((prev) => [...prev, newSub]);
   };
 
-  const handleCreateSubjectSubmit = (e) => {
-    e.preventDefault();
-    if (!newSubCode.trim() || !newSubName.trim()) return;
-
-    const enabledComponents = ALL_ACADEMIC_COMPONENTS.filter((c) => !c.mandatory || c.key === 'finalExam')
-      .filter((c) => ['lecture', 'lab1', 'cat1', 'assessment', 'finalExam'].includes(c.key))
-      .map((c) => c.key);
-
-    const statuses = {};
-    enabledComponents.forEach((key) => {
-      statuses[key] = 'Pending';
-    });
-
-    const createdSubject = {
-      id: `sem${selectedSemester}-${newSubCode.trim().toLowerCase()}-${Date.now()}`,
-      semester: selectedSemester,
-      code: newSubCode.trim().toUpperCase(),
-      name: newSubName.trim(),
-      examDate: newSubExamDate || '2026-12-28',
-      enabledComponents,
-      marks: {
-        cat1: 0,
-        cat2: 0,
-        catCount: 1,
-        oq1: 0,
-        oq2: 0,
-        oqCount: 1,
-        mpMark: 0,
-        lab1: 0,
-        lab2: 0,
-        lab3: 0,
-        lab4: 0,
-        labCount: 1,
-      },
-      statuses,
-    };
-
-    handleAddSubject(createdSubject);
-    setNewSubCode('');
-    setNewSubName('');
-    setNewSubExamDate('2026-12-28');
-    setShowAddSubjectModal(false);
-    showToast(`Added ${createdSubject.code} to Semester ${selectedSemester}!`);
-  };
+  
 
   const updateWorkStatus = (id, nextStatus) => {
     setWorkTasks((prev) => prev.map((w) => (w.id === id ? { ...w, status: nextStatus } : w)));
@@ -918,20 +953,86 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         </div>
       )}
 
+      
+
+      {configuringSubject && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                  {configuringSubject.code} • Semester {configuringSubject.semester}
+                </span>
+                <h3 className="text-lg font-bold text-slate-900">{configuringSubject.name}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Indha subject-ku enna assessment components irukko adha mattum ON pannunga (Final Exam mandatory).
+                </p>
+              </div>
+              <button
+                onClick={() => setConfiguringSubjectId(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 my-4">
+              {ALL_ACADEMIC_COMPONENTS.map((comp) => {
+                const isEnabled = configuringSubject.enabledComponents.includes(comp.key);
+                return (
+                  <button
+                    key={comp.key}
+                    type="button"
+                    disabled={comp.mandatory}
+                    onClick={() => toggleSubjectComponentEnabled(configuringSubject.id, comp.key)}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-semibold transition ${
+                      isEnabled
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100'
+                    } ${comp.mandatory ? 'opacity-90 cursor-not-allowed' : ''}`}
+                  >
+                    <span>{comp.label}</span>
+                    {isEnabled ? (
+                      <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                    ) : (
+                      <Circle className="w-4 h-4 text-slate-300 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-600">Final Exam Date:</span>
+                <input
+                  type="date"
+                  value={configuringSubject.examDate}
+                  onChange={(e) => handleUpdateExamDate(configuringSubject.id, e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-800 font-medium"
+                />
+              </div>
+              <button
+                onClick={() => setConfiguringSubjectId(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showAddSubjectModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
-            onSubmit={handleCreateSubjectSubmit}
-            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            onSubmit={handleAddSubjectForm}
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4"
           >
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Add Subject — Semester {selectedSemester}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Create a new OUSL module with Final Exam & eligibility tracker
-                </p>
+                <h3 className="text-lg font-bold text-slate-900">Add Subject to Semester {selectedSemester}</h3>
+                <p className="text-xs text-slate-500">Select the exact labs, CATs, and assessments for this course</p>
               </div>
               <button
                 type="button"
@@ -942,60 +1043,350 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Course Code *</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Course Code</label>
                 <input
                   type="text"
-                  required
-                  placeholder="e.g., EEI4368"
+                  placeholder="e.g., EEI4369"
                   value={newSubCode}
                   onChange={(e) => setNewSubCode(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
               </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Course Name *</label>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-600 mb-1">Subject Name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g., Software Project Management"
+                  placeholder="e.g., Mobile Application Development"
                   value={newSubName}
                   onChange={(e) => setNewSubName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Final Exam Date</label>
-                <input
-                  type="date"
-                  value={newSubExamDate}
-                  onChange={(e) => setNewSubExamDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">Final Exam Target Date</label>
+              <input
+                type="date"
+                value={newSubExamDate}
+                onChange={(e) => setNewSubExamDate(e.target.value)}
+                className="px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-2">
+                Required Assessment Components (Final Exam is mandatory)
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {ALL_ACADEMIC_COMPONENTS.map((comp) => {
+                  const checked = newSubComponents.includes(comp.key) || comp.mandatory;
+                  return (
+                    <button
+                      type="button"
+                      key={comp.key}
+                      disabled={comp.mandatory}
+                      onClick={() =>
+                        setNewSubComponents((prev) =>
+                          prev.includes(comp.key) ? prev.filter((k) => k !== comp.key) : [...prev, comp.key]
+                        )
+                      }
+                      className={`flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium ${
+                        checked
+                          ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      <span>{comp.label}</span>
+                      {checked && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowAddSubjectModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
               >
-                Save Subject
+                Create Subject
               </button>
             </div>
           </form>
         </div>
       )}
+
+      {calculatorSubject && (() => {
+        const calc = calculateOuslEligibility(calculatorSubject);
+        const m = calculatorSubject.marks || {};
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                    {calculatorSubject.code} • Semester {calculatorSubject.semester}
+                  </span>
+                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <Calculator className="w-5 h-5 text-indigo-600" />
+                    Final Exam Eligibility & Strength Calculator
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{calculatorSubject.name}</p>
+                </div>
+                <button
+                  onClick={() => setCalculatorSubjectId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div
+                className={`p-4 rounded-2xl border ${
+                  !calc.labGatePassed
+                    ? 'bg-rose-50 border-rose-300 text-rose-900'
+                    : calc.isOverallEligible
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    {!calc.labGatePassed ? (
+                      <ShieldAlert className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <ShieldCheck className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="text-sm font-extrabold">
+                        {!calc.labGatePassed
+                          ? `NOT ELIGIBLE — Lab Component Score (${calc.labScore}) < 40`
+                          : calc.isOverallEligible
+                          ? `ELIGIBLE FOR FINAL EXAM — Total X = ${calc.totalX}`
+                          : `LAB GATE PASSED (${calc.labScore} ≥ 40), NEED MORE MARKS (X = ${calc.totalX} / 40)`}
+                      </p>
+                      <p className="text-xs mt-0.5 opacity-90">
+                        {!calc.labGatePassed
+                          ? 'Rule: (Total Lab Marks × Lab Count / 100) must be ≥ 40 before overall eligibility applies.'
+                          : 'Formula: X = (Total CAT × CAT Count / 100) + (Total OQ × OQ Count / 100) + (MP × 0.3) + (Total Lab × Lab Count / 100)'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/60">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Calculated X</span>
+                    <span className="text-2xl font-extrabold text-slate-900">{calc.totalX}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">1. Lab Tests (Gate ≥ 40)</span>
+                    <span className={`text-xs font-bold ${calc.labGatePassed ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      Score: {calc.labScore}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={m.labCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'labCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 3</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab3 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab3', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Lab 4</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.lab4 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'lab4', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">2. CAT Tests</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.catScore}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="5"
+                        value={m.catCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'catCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.cat1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'cat1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CAT 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.cat2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'cat2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">3. Online Quizzes (OQ)</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.oqScore}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ Count</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={m.oqCount ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oqCount', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ 1</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.oq1 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oq1', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">OQ 2</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.oq2 ?? 0}
+                        onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'oq2', e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800">4. Mini Project (MP × 0.3)</span>
+                    <span className="text-xs font-bold text-indigo-600">Score: {calc.mpScore}</span>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500">Mini Project Mark (0 - 100)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={m.mpMark ?? 0}
+                      onChange={(e) => handleUpdateSubjectMark(calculatorSubject.id, 'mpMark', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white mt-0.5"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-bold text-slate-700">Subject Strength / Weak Analysis:</span>
+                  <span className={`font-extrabold ${calc.strengthText}`}>
+                    {calc.strengthPct}% — {calc.strengthLabel}
+                  </span>
+                </div>
+                <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${calc.strengthColor} transition-all duration-500`}
+                    style={{ width: `${calc.strengthPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <button
+                  onClick={() => setCalculatorSubjectId(null)}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  Save & Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {syncModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
