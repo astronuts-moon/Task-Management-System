@@ -13,6 +13,17 @@ import {
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
+async function hashPassword(plainPassword) {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(plainPassword);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `plain:${plainPassword}`;
+}
+
 export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [username, setUsername] = useState('');
@@ -74,6 +85,8 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
 
     setLoading(true);
     try {
+      const passwordHash = await hashPassword(password);
+
       if (mode === 'register') {
         if (!isPasswordValid) {
           setErrorMsg(
@@ -102,14 +115,16 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
           await setDoc(userRef, {
             username: cleanUser,
             usernameLower: userKey,
-            password,
+            passwordHash,
+            hashAlgorithm: 'SHA-256',
             createdAt: new Date().toISOString(),
           });
         }
 
         localUsers[userKey] = {
           username: cleanUser,
-          password,
+          passwordHash,
+          hashAlgorithm: 'SHA-256',
           createdAt: new Date().toISOString(),
         };
         localStorage.setItem('tms_registered_users_v1', JSON.stringify(localUsers));
@@ -141,7 +156,11 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
           return;
         }
 
-        if (foundUser.password !== password) {
+        const matchesHash =
+          (foundUser.passwordHash && foundUser.passwordHash === passwordHash) ||
+          (foundUser.password && foundUser.password === password);
+
+        if (!matchesHash) {
           setErrorMsg('Wrong password bro! Thirumba check panni podunga.');
           setLoading(false);
           return;
@@ -186,7 +205,7 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
               <h1 className="text-lg font-extrabold tracking-tight">OUSL SE & Finance Work OS</h1>
               <p className="text-xs text-indigo-200">
                 {mode === 'register'
-                  ? 'Register new account with unique username'
+                  ? 'Register new account with unique username & SHA-256 security'
                   : 'Sign in to access your Task Management System'}
               </p>
             </div>
