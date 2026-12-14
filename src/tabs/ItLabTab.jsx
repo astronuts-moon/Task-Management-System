@@ -73,6 +73,24 @@ export default function ItLabTab({
   const [newComplaintAction, setNewComplaintAction] = useState('');
   const [syncingSheet, setSyncingSheet] = useState(false);
 
+  const [dismissedComplaintIds, setDismissedComplaintIds] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('ousl_fin_dismissed_complaints_v1') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  const handleDeleteComplaint = (complaint) => {
+    setItComplaints((prev) => prev.filter((item) => item.id !== complaint.id));
+    setDismissedComplaintIds((prev) => {
+      const updated = Array.from(new Set([...prev, complaint.id]));
+      localStorage.setItem('ousl_fin_dismissed_complaints_v1', JSON.stringify(updated));
+      return updated;
+    });
+    showToast(`Deleted complaint for ${complaint.studentName}`);
+  };
+
   const syncComplaintsFromSheet = useCallback(
     async (notify = false) => {
       try {
@@ -609,22 +627,32 @@ export default function ItLabTab({
                   <p className="text-xs font-semibold text-rose-700">{c.issue}</p>
                   <p className="text-[11px] text-slate-600">Action: {c.actionTaken}</p>
                 </div>
-                <button
-                  onClick={() =>
-                    setItComplaints((prev) =>
-                      prev.map((item) =>
-                        item.id === c.id ? { ...item, status: item.status === 'Open' ? 'Resolved' : 'Open' } : item
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() =>
+                      setItComplaints((prev) =>
+                        prev.map((item) =>
+                          item.id === c.id ? { ...item, status: item.status === 'Open' ? 'Resolved' : 'Open' } : item
+                        )
                       )
-                    )
-                  }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border shrink-0 ${
-                    c.status === 'Resolved'
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                      : 'bg-rose-100 text-rose-800 border-rose-300'
-                  }`}
-                >
-                  {c.status}
-                </button>
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                      c.status === 'Resolved'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-rose-100 text-rose-800 border-rose-300'
+                    }`}
+                  >
+                    {c.status}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteComplaint(c)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                    title="Delete complaint"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
