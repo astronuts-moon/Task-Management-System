@@ -270,17 +270,116 @@ export const INITIAL_ANNUALLY = [
   { id: 'an-12', month: 'D', title: 'Ace Sem 2 Final Exams & Year Review', done: false },
 ];
 
-export const calculateStudentPerformance = (st) => {
-  const attDays = Math.max(0, Number(st.attDays) || 0);
-  const totalClassDays = Math.max(1, Number(st.totalClassDays) || 8);
-  const attRate = Math.min(100, Math.round((attDays / totalClassDays) * 100));
-  const bookKeepingRate = Math.min(100, Math.max(0, Number(st.bookKeepingRate) || 0));
-  const answerRate = Math.min(100, Math.max(0, Number(st.answerRate) || 0));
-  const timeMgmtRate = Math.min(100, Math.max(0, Number(st.timeMgmtRate) || 0));
-  const overallPerformancePct = Math.round((attRate + bookKeepingRate + answerRate + timeMgmtRate) / 4);
+export const getMonthWeekendDates = (monthKey = '2026-12') => {
+  const [y, m] = String(monthKey || '2026-12').split('-').map(Number);
+  if (!y || !m) return [];
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const dates = [];
 
-  return { attDays, totalClassDays, attRate, bookKeepingRate, answerRate, timeMgmtRate, overallPerformancePct };
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(y, m - 1, d);
+    const dow = dt.getDay();
+    if (dow === 0 || dow === 6) {
+      const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      dates.push({
+        date: iso,
+        dayLabel: dow === 6 ? 'Sat' : 'Sun',
+        dayNum: d,
+      });
+    }
+  }
+  return dates;
 };
+
+export const TIME_MGMT_SCORES = {
+  on_time: 100,
+  late: 60,
+  too_late: 20,
+};
+
+export const calculateStudentPerformance = (student, monthKey = null) => {
+  const activeMonth =
+    monthKey ||
+    student?.attendanceMonth ||
+    new Date().toISOString().slice(0, 7);
+
+  const weekendSlots = getMonthWeekendDates(activeMonth);
+  const monthlyRecords = student?.monthlyRecords?.[activeMonth] || {};
+
+  let presentDays = 0;
+  let absentDays = 0;
+  let holidayDays = 0;
+  let timeScoreSum = 0;
+  let timeMarkedCount = 0;
+
+  weekendSlots.forEach((slot) => {
+    const rec = monthlyRecords[slot.date] || {};
+    const status = rec.status || 'none';
+
+    if (status === 'holiday') {
+      holidayDays += 1;
+      return;
+    }
+    if (status === 'present') presentDays += 1;
+    if (status === 'absent') absentDays += 1;
+
+    if (rec.timeMgmt && TIME_MGMT_SCORES[rec.timeMgmt] !== undefined) {
+      timeScoreSum += TIME_MGMT_SCORES[rec.timeMgmt];
+      timeMarkedCount += 1;
+    }
+  });
+
+  const totalClassDays = presentDays + absentDays;
+  const attDays = totalClassDays > 0 ? presentDays : Math.max(0, Number(student?.attDays) || 0);
+  const effectiveTotalDays =
+    totalClassDays > 0 ? totalClassDays : Math.max(1, Number(student?.totalClassDays) || 8);
+
+  const attRate =
+    totalClassDays > 0
+      ? Math.round((presentDays / totalClassDays) * 100)
+      : Math.min(100, Math.round((attDays / effectiveTotalDays) * 100));
+
+  const bookKeepingStars = Math.min(
+    5,
+    Math.max(
+      0,
+      Number(
+        student?.bookKeepingStars ??
+          Math.round((Number(student?.bookKeepingRate ?? 0) / 100) * 5)
+      )
+    )
+  );
+  const bookKeepingRate = Math.round((bookKeepingStars / 5) * 100);
+
+  const answerRate = Math.min(100, Math.max(0, Number(student?.answerRate ?? 0)));
+
+  const timeMgmtRate =
+    timeMarkedCount > 0
+      ? Math.round(timeScoreSum / timeMarkedCount)
+      : Math.min(100, Math.max(0, Number(student?.timeMgmtRate ?? 0)));
+
+  const overallPerformancePct = Math.round(
+    (attRate + bookKeepingRate + answerRate + timeMgmtRate) / 4
+  );
+
+  return {
+    activeMonth,
+    weekendCount: weekendSlots.length,
+    attDays,
+    attendedDays: presentDays,
+    absentDays,
+    holidayDays,
+    totalClassDays: effectiveTotalDays,
+    attRate,
+    bookKeepingStars,
+    bookKeepingRate,
+    answerRate,
+    timeMgmtRate,
+    timeMarkedCount,
+    overallPerformancePct,
+  };
+};
+
 
 export const calculateOuslEligibility = (sub) => {
   const m = sub.marks || {};

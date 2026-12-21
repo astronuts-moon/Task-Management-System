@@ -1,9 +1,37 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { ClipboardCheck, Plus, Trash2, FileText, MessageSquareWarning, RefreshCw } from 'lucide-react';
-import { STATUS_BADGE_STYLES, generateNextUniqueId } from '../constants/tmsData';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  ClipboardCheck,
+  Plus,
+  Trash2,
+  FileText,
+  MessageSquareWarning,
+  RefreshCw,
+  Star,
+  Calendar,
+  Clock,
+  Award,
+} from 'lucide-react';
+import {
+  STATUS_BADGE_STYLES,
+  generateNextUniqueId,
+  getMonthWeekendDates,
+  calculateStudentPerformance,
+} from '../constants/tmsData';
 
 const PARENT_COMPLAINT_CSV_URL =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vSb3KI2ffrcbRCU9TQSlzBZWfJf3h2YA0gLFkYKa6nVxMyR6JJZzWg8CXQ1EUsgAACfUZKabA0ejjSq/pub?gid=1339985776&single=true&output=csv';
+
+const ATTENDANCE_OPTIONS = [
+  { id: 'present', label: 'Present', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  { id: 'absent', label: 'Absent', cls: 'bg-rose-100 text-rose-800 border-rose-300' },
+  { id: 'holiday', label: 'Holiday', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
+];
+
+const TIME_OPTIONS = [
+  { id: 'on_time', label: 'On Time' },
+  { id: 'late', label: 'Late' },
+  { id: 'too_late', label: 'Too Late' },
+];
 
 function parseCsvRows(csvText) {
   const rows = [];
@@ -62,6 +90,9 @@ export default function ItLabTab({
   showToast,
 }) {
   const [itBatchFilter, setItBatchFilter] = useState('All');
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [expandedStudentId, setExpandedStudentId] = useState(null);
+
   const [newItStudentName, setNewItStudentName] = useState('');
   const [newItStudentGrade, setNewItStudentGrade] = useState('Grade 6');
   const [newItStudentPhone, setNewItStudentPhone] = useState('');
@@ -72,6 +103,8 @@ export default function ItLabTab({
   const [newComplaintIssue, setNewComplaintIssue] = useState('');
   const [newComplaintAction, setNewComplaintAction] = useState('');
   const [syncingSheet, setSyncingSheet] = useState(false);
+
+  const weekendSlots = useMemo(() => getMonthWeekendDates(selectedMonth), [selectedMonth]);
 
   const [dismissedComplaintIds, setDismissedComplaintIds] = useState(() => {
     try {
@@ -126,6 +159,7 @@ export default function ItLabTab({
             const altDedupeKey = `${cleanName.toLowerCase()}|${cleanDate}|${rawGrade.trim().toLowerCase()}`;
 
             if (
+              dismissedComplaintIds.includes(sheetRowId) ||
               existingIds.has(sheetRowId) ||
               existingKeys.has(dedupeKey) ||
               existingKeys.has(altDedupeKey)
@@ -162,7 +196,7 @@ export default function ItLabTab({
         setSyncingSheet(false);
       }
     },
-    [setItComplaints, showToast]
+    [dismissedComplaintIds, setItComplaints, showToast]
   );
 
   useEffect(() => {
@@ -182,8 +216,14 @@ export default function ItLabTab({
       grade: newItStudentGrade,
       batch: isJunior ? 'Batch A (6:00 - 7:00 PM)' : 'Batch B (7:00 - 8:30 PM)',
       parentPhone: newItStudentPhone.trim() || 'Not provided',
+      attendanceMonth: selectedMonth,
+      monthlyRecords: {},
       attendanceSat: true,
       attendanceSun: true,
+      bookKeepingStars: 4,
+      bookKeepingRate: 80,
+      answerRate: 75,
+      timeMgmtRate: 80,
       examScore: 0,
       taskStatus: 'Pending',
       behaviorNote: 'New student enrolled',
@@ -191,18 +231,65 @@ export default function ItLabTab({
     setItStudents((prev) => [...prev, created]);
     setNewItStudentName('');
     setNewItStudentPhone('');
+    setExpandedStudentId(created.id);
     showToast(`Added ${created.name} (${created.grade})!`);
-  };
-
-  const toggleItAttendance = (id, dayField) => {
-    setItStudents((prev) =>
-      prev.map((st) => (st.id === id ? { ...st, [dayField]: !st[dayField] } : st))
-    );
   };
 
   const updateItStudentField = (id, field, val) => {
     setItStudents((prev) =>
-      prev.map((st) => (st.id === id ? { ...st, [field]: val } : st))
+      prev.map((st) => (st.id === id ? { ...st, [field]: val, attendanceMonth: selectedMonth } : st))
+    );
+  };
+
+  const handleBookKeepingStar = (student, stars) => {
+    const rate = Math.round((stars / 5) * 100);
+    setItStudents((prev) =>
+      prev.map((st) =>
+        st.id === student.id
+          ? { ...st, attendanceMonth: selectedMonth, bookKeepingStars: stars, bookKeepingRate: rate }
+          : st
+      )
+    );
+    showToast(`${student.name} Book Keeping: ${stars}★ (${rate}%)`);
+  };
+
+  const handleUpdateDayRecord = (studentId, dateStr, field, value) => {
+    setItStudents((prev) =>
+      prev.map((st) => {
+        if (st.id !== studentId) return st;
+        const monthMap = st.monthlyRecords?.[selectedMonth] || {};
+        const prevDay = monthMap[dateStr] || { status: 'none', timeMgmt: 'on_time' };
+        const nextDay = { ...prevDay, [field]: value };
+
+        if (field === 'status' && value === 'holiday') {
+          nextDay.timeMgmt = '';
+        } else if (field === 'status' && prevDay.status === 'holiday' && !nextDay.timeMgmt) {
+          nextDay.timeMgmt = 'on_time';
+        }
+
+        const updatedStudent = {
+          ...st,
+          attendanceMonth: selectedMonth,
+          monthlyRecords: {
+            ...(st.monthlyRecords || {}),
+            [selectedMonth]: {
+              ...monthMap,
+              [dateStr]: nextDay,
+            },
+          },
+        };
+
+        const perf = calculateStudentPerformance(updatedStudent, selectedMonth);
+        return {
+          ...updatedStudent,
+          attDays: perf.attDays,
+          totalClassDays: perf.totalClassDays,
+          attendanceRate: perf.attRate,
+          timeMgmtRate: perf.timeMgmtRate,
+          attendanceSat: nextDay.status === 'present' ? true : st.attendanceSat,
+          attendanceSun: nextDay.status === 'present' ? true : st.attendanceSun,
+        };
+      })
     );
   };
 
@@ -273,18 +360,17 @@ export default function ItLabTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5 text-center">
-          <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="block text-[10px] font-bold uppercase text-slate-400">Attendance</span>
-            <span className="text-sm font-extrabold text-emerald-700">
-              Sat {stats.itSatPresent}/{stats.itTotalStudents} - Sun {stats.itSunPresent}/{stats.itTotalStudents}
-            </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+            <Calendar className="w-4 h-4 text-indigo-600" />
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="text-xs font-bold text-slate-800 bg-transparent focus:outline-none"
+            />
           </div>
-          <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="block text-[10px] font-bold uppercase text-slate-400">Avg Exam</span>
-            <span className="text-sm font-extrabold text-indigo-700">{stats.itAvgExam}%</span>
-          </div>
-          <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200">
+          <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-center">
             <span className="block text-[10px] font-bold uppercase text-slate-400">Complaints</span>
             <span className="text-sm font-extrabold text-rose-600">{stats.itOpenComplaints} Open</span>
           </div>
@@ -296,7 +382,7 @@ export default function ItLabTab({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mr-2">
               <ClipboardCheck className="w-4 h-4 text-teal-600" />
-              Student Attendance, Exam & Report Register
+              Monthly Register ({selectedMonth}) — 25% Each Overall
             </h3>
             {['All', 'Batch A (6:00 - 7:00 PM)', 'Batch B (7:00 - 8:30 PM)'].map((b) => (
               <button
@@ -345,127 +431,207 @@ export default function ItLabTab({
           </form>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <th className="py-3 px-4">Student & Grade</th>
-                <th className="py-3 px-3 text-center">Sat Att.</th>
-                <th className="py-3 px-3 text-center">Sun Att.</th>
-                <th className="py-3 px-3 text-center">Exam Mark (%)</th>
-                <th className="py-3 px-3 text-center">Student Task</th>
-                <th className="py-3 px-4">Progress Report / Remarks</th>
-                <th className="py-3 px-2"></th>
-                <th className="py-3 px-3 text-center">Grade Rank</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredItStudents.map((st) => {
-                const rankBadgeClass =
-                  st.gradeRank === 1
-                    ? 'bg-amber-100 text-amber-900 border-amber-300'
-                    : st.gradeRank === 2
-                    ? 'bg-slate-200/90 text-slate-800 border-slate-300'
-                    : st.gradeRank === 3
-                    ? 'bg-orange-100 text-orange-800 border-orange-300'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200';
+        <div className="divide-y divide-slate-200">
+          {filteredItStudents.map((st) => {
+            const perf = calculateStudentPerformance(st, selectedMonth);
+            const monthMap = st.monthlyRecords?.[selectedMonth] || {};
+            const isOpen = expandedStudentId === st.id || filteredItStudents.length === 1;
 
-                return (
-                  <tr key={st.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-3 px-4">
+            return (
+              <div key={st.id} className="p-4 sm:p-5 space-y-4 hover:bg-slate-50/40 transition">
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-extrabold">
                         {st.uniqueId}
                       </span>
-                      <div className="font-bold text-slate-900 text-sm mt-0.5">{st.name}</div>
-                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
-                        <span className="font-bold text-indigo-600">{st.grade}</span>
-                        <span>-</span>
-                        <span>{st.batch}</span>
-                        <span>-</span>
-                        <span>{st.parentPhone}</span>
+                      <span className="text-xs font-bold text-indigo-600">{st.grade}</span>
+                      <span className="text-xs text-slate-400">• {st.batch}</span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                        Rank #{st.gradeRank} of {st.gradeTotal}
+                      </span>
+                    </div>
+                    <h4 className="text-sm sm:text-base font-extrabold text-slate-900 mt-1">{st.name}</h4>
+                    <p className="text-xs font-semibold text-emerald-700 mt-0.5">
+                      Classes Attended: {perf.attendedDays} / {perf.totalClassDays} ({perf.attRate}%) • Holidays: {perf.holidayDays}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-stretch">
+                    <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200">
+                      <span className="text-[10px] font-bold uppercase text-amber-800 block">
+                        Book Keeping ({perf.bookKeepingRate}%)
+                      </span>
+                      <div className="flex items-center gap-0.5 mt-1">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => handleBookKeepingStar(st, star)}
+                            className="p-0.5"
+                            title={`${star} Star (${star * 20}%)`}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                star <= perf.bookKeepingStars
+                                  ? 'fill-amber-400 text-amber-500'
+                                  : 'text-slate-300'
+                              }`}
+                            />
+                          </button>
+                        ))}
                       </div>
-                    </td>
+                    </div>
 
-                    <td className="py-3 px-3 text-center">
-                      <button
-                        onClick={() => toggleItAttendance(st.id, 'attendanceSat')}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                          st.attendanceSat
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-700 border border-rose-200'
-                        }`}
-                      >
-                        {st.attendanceSat ? 'Present' : 'Absent'}
-                      </button>
-                    </td>
-
-                    <td className="py-3 px-3 text-center">
-                      <button
-                        onClick={() => toggleItAttendance(st.id, 'attendanceSun')}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                          st.attendanceSun
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-700 border border-rose-200'
-                        }`}
-                      >
-                        {st.attendanceSun ? 'Present' : 'Absent'}
-                      </button>
-                    </td>
-
-                    <td className="py-3 px-3 text-center">
+                    <div className="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200">
+                      <label className="text-[10px] font-bold uppercase text-indigo-800 block">Answering %</label>
                       <input
                         type="number"
                         min="0"
                         max="100"
-                        value={st.examScore}
-                        onChange={(e) => updateItStudentField(st.id, 'examScore', Number(e.target.value))}
-                        className="w-16 text-center px-2 py-1 rounded-lg border border-slate-200 font-extrabold text-slate-800"
+                        value={perf.answerRate}
+                        onChange={(e) =>
+                          updateItStudentField(
+                            st.id,
+                            'answerRate',
+                            Math.min(100, Math.max(0, Number(e.target.value) || 0))
+                          )
+                        }
+                        className="w-full mt-0.5 px-2 py-0.5 text-xs font-extrabold text-indigo-950 bg-white border border-indigo-200 rounded-lg"
                       />
-                    </td>
+                    </div>
 
-                    <td className="py-3 px-3 text-center">
-                      <select
-                        value={st.taskStatus}
-                        onChange={(e) => updateItStudentField(st.id, 'taskStatus', e.target.value)}
-                        className={`px-2.5 py-1 rounded-lg font-bold border ${STATUS_BADGE_STYLES[st.taskStatus]}`}
-                      >
-                        <option value="Pending">Pending</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </td>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 block">Time Mgmt Avg</span>
+                      <span className="text-sm font-extrabold text-slate-900">{perf.timeMgmtRate}%</span>
+                    </div>
 
-                    <td className="py-3 px-4">
-                      <input
-                        type="text"
-                        value={st.behaviorNote}
-                        onChange={(e) => updateItStudentField(st.id, 'behaviorNote', e.target.value)}
-                        className="w-full min-w-[200px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 bg-white"
-                      />
-                    </td>
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <span className="text-[10px] font-bold uppercase text-emerald-800 flex items-center gap-1">
+                        <Award className="w-3 h-3" /> Overall
+                      </span>
+                      <span className="text-base font-extrabold text-emerald-900">{perf.overallPerformancePct}%</span>
+                    </div>
 
-                    <td className="py-3 px-2 text-center">
+                    <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
+                        onClick={() => setExpandedStudentId((prev) => (prev === st.id ? null : st.id))}
+                        className="flex-1 px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition"
+                      >
+                        {isOpen ? 'Hide Days' : 'Sat/Sun Grid'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setItStudents((prev) => prev.filter((item) => item.id !== st.id))}
-                        className="p-1 text-slate-300 hover:text-rose-600"
+                        className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="Remove student"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
-                    </td>
+                    </div>
+                  </div>
+                </div>
 
-                    <td className="py-3 px-3 text-center">
-                      <span className={`inline-flex flex-col items-center px-2.5 py-1 rounded-xl border font-extrabold ${rankBadgeClass}`}>
-                        <span className="text-xs">#{st.gradeRank}</span>
-                        <span className="text-[9px] font-bold opacity-80">
-                          of {st.gradeTotal} ({st.grade.replace('Grade ', 'G')})
-                        </span>
+                {isOpen && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-extrabold text-slate-700 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                        {selectedMonth} — Saturdays & Sundays (Attendance + Timing Right Next to Each Day)
                       </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={st.examScore ?? 0}
+                          onChange={(e) => updateItStudentField(st.id, 'examScore', Number(e.target.value))}
+                          className="w-20 px-2 py-1 rounded-lg border border-slate-200 font-bold text-slate-800"
+                          title="Exam Score (%)"
+                        />
+                        <select
+                          value={st.taskStatus || 'Pending'}
+                          onChange={(e) => updateItStudentField(st.id, 'taskStatus', e.target.value)}
+                          className={`px-2.5 py-1 rounded-lg font-bold border ${STATUS_BADGE_STYLES[st.taskStatus || 'Pending']}`}
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {weekendSlots.map((slot) => {
+                        const entry = monthMap[slot.date] || { status: 'none', timeMgmt: 'on_time' };
+                        const isHoliday = entry.status === 'holiday';
+
+                        return (
+                          <div
+                            key={slot.date}
+                            className="p-3 rounded-xl border border-slate-200 bg-slate-50/80 space-y-2"
+                          >
+                            <div className="flex items-center justify-between text-xs font-extrabold text-slate-800">
+                              <span>{slot.date}</span>
+                              <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px]">
+                                {slot.dayLabel}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1">
+                              {ATTENDANCE_OPTIONS.map((opt) => {
+                                const active = entry.status === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => handleUpdateDayRecord(st.id, slot.date, 'status', opt.id)}
+                                    className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                                      active
+                                        ? opt.cls
+                                        : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/70">
+                              <span className="text-[10px] font-bold text-slate-500 shrink-0">Timing:</span>
+                              <select
+                                disabled={isHoliday}
+                                value={isHoliday ? '' : entry.timeMgmt || 'on_time'}
+                                onChange={(e) => handleUpdateDayRecord(st.id, slot.date, 'timeMgmt', e.target.value)}
+                                className="w-full text-[11px] font-bold px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40"
+                              >
+                                {isHoliday && <option value="">Holiday</option>}
+                                {TIME_OPTIONS.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={st.behaviorNote || ''}
+                      onChange={(e) => updateItStudentField(st.id, 'behaviorNote', e.target.value)}
+                      placeholder="Progress report / teacher remarks..."
+                      className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 text-slate-700 bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
