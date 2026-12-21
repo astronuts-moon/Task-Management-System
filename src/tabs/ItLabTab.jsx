@@ -10,6 +10,8 @@ import {
   Calendar,
   Clock,
   Award,
+  Send,
+  Share2,
 } from 'lucide-react';
 import {
   STATUS_BADGE_STYLES,
@@ -103,6 +105,36 @@ export default function ItLabTab({
   const [newComplaintIssue, setNewComplaintIssue] = useState('');
   const [newComplaintAction, setNewComplaintAction] = useState('');
   const [syncingSheet, setSyncingSheet] = useState(false);
+
+  const [waGroupMsg, setWaGroupMsg] = useState('');
+  const parentPortalUrl = `${window.location.origin}/?view=parent`;
+
+  const openWhatsAppShare = (text) => {
+    const encoded = encodeURIComponent(text);
+    window.open(`https://wa.me/?text=${encoded}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleSendEmergencyMsg = (e) => {
+    e.preventDefault();
+    if (!waGroupMsg.trim()) return;
+    const msg = `🚨 *IT Class Important Notice*\n\n${waGroupMsg.trim()}\n\n— Weekend IT Academy`;
+    openWhatsAppShare(msg);
+    setWaGroupMsg('');
+    showToast('Opening WhatsApp to send emergency message!');
+  };
+
+  const handlePublishToParents = () => {
+    const msg = `📢 *Student Performance Report Updated!*\n\nAssalamu Alaikum / Dear Parents,\nThis month's IT Class attendance, 5★ book keeping, answering rate, timing & overall performance have been updated.\n\n🔗 *View Parent Dashboard:*\n${parentPortalUrl}\n\n— Weekend IT Academy (Grade 6–9)`;
+    openWhatsAppShare(msg);
+    showToast('Parent Dashboard link ready in WhatsApp!');
+  };
+
+  const handleShareTaskReminder = (task) => {
+    const msg = `📝 *IT Class Task Reminder*\n\n• *Task:* ${task.title}\n• *Grade:* ${task.grade} (${task.batch})\n• *Due:* ${task.dueDate}\n• *Status:* ${task.status}\n\nPlease complete on time!`;
+    openWhatsAppShare(msg);
+    showToast('Task reminder opened in WhatsApp!');
+  };
+
 
   const weekendSlots = useMemo(() => getMonthWeekendDates(selectedMonth), [selectedMonth]);
 
@@ -374,6 +406,36 @@ export default function ItLabTab({
             <span className="block text-[10px] font-bold uppercase text-slate-400">Complaints</span>
             <span className="text-sm font-extrabold text-rose-600">{stats.itOpenComplaints} Open</span>
           </div>
+        </div>
+      </div>
+
+      /*Emergency Notice + Publish Parent Link Bar*/
+      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-2xl border border-emerald-200 p-4 sm:p-5 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <form onSubmit={handleSendEmergencyMsg} className="lg:col-span-7 flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={waGroupMsg}
+            onChange={(e) => setWaGroupMsg(e.target.value)}
+            placeholder="Emergency / class notice type pannunga..."
+            className="flex-1 px-3.5 py-2 text-xs rounded-xl border border-emerald-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+          <button
+            type="submit"
+            disabled={!waGroupMsg.trim()}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" /> Send Notice
+          </button>
+        </form>
+
+        <div className="lg:col-span-5 flex flex-wrap lg:justify-end gap-2">
+          <button
+            type="button"
+            onClick={handlePublishToParents}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-xs"
+          >
+            <Share2 className="w-3.5 h-3.5 text-emerald-300" /> Publish Parent Link
+          </button>
         </div>
       </div>
 
@@ -693,6 +755,15 @@ export default function ItLabTab({
                   <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1 truncate">{t.title}</p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  /*Task Reminder Share Button*/
+                  <button
+                    type="button"
+                    onClick={() => handleShareTaskReminder(t)}
+                    className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                    title="Share Task Reminder to WhatsApp Group"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
                   <select
                     value={t.status}
                     onChange={(e) =>
