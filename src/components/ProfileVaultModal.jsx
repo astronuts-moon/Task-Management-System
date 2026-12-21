@@ -13,7 +13,15 @@ import {
   Mail,
   ShieldCheck,
   Folder,
+  Lock,
+  Unlock,
 } from 'lucide-react';
+import {
+  deriveVaultKey,
+  encryptVaultPayload,
+  decryptVaultPayload,
+  generateVaultSalt,
+} from '../utils/vaultCrypto';
 
 const DOC_FOLDERS = ['Personal', 'Study', 'Work', 'Family'];
 
@@ -25,6 +33,7 @@ const DEFAULT_PROFILE = {
   phone: '',
   email: '',
   bio: 'Software engineer and Gold loan executive (OUSL BSE student).',
+  vaultSalt: '',
   documents: [],
 };
 
@@ -47,7 +56,25 @@ export default function ProfileVaultModal({
     email: googleUser?.email || profile?.email || '',
   }));
   const [docTitle, setDocTitle] = useState('');
+  const [vaultPassphrase, setVaultPassphrase] = useState('');
+  const [vaultUnlocked, setVaultUnlocked] = useState(false);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [decryptedMap, setDecryptedMap] = useState({});
+
   const fileInputRef = useRef(null);
+  const vaultKeyRef = useRef(null); // Memory-only CryptoKey (never localStorage)
+
+  const lockVaultInMemory = () => {
+    vaultKeyRef.current = null;
+    setVaultUnlocked(false);
+    setVaultPassphrase('');
+    setDecryptedMap({});
+  };
+
+  const handleModalClose = () => {
+    lockVaultInMemory();
+    onClose();
+  };
 
   useEffect(() => {
     if (open) {
@@ -58,12 +85,77 @@ export default function ProfileVaultModal({
         location: profile?.location || DEFAULT_PROFILE.location,
         role: profile?.role || DEFAULT_PROFILE.role,
         email: googleUser?.email || profile?.email || '',
+        vaultSalt: profile?.vaultSalt || '',
         documents: Array.isArray(profile?.documents) ? profile.documents : [],
       });
+    } else {
+      lockVaultInMemory();
     }
   }, [open, profile, tmsUsername, googleUser]);
 
   if (!open) return null;
+
+  const decryptAllDocsIntoMemory = async (cryptoKey, docs) => {
+    const nextMap = {};
+    for (const item of docs) {
+      if (item?.encryptedEnvelope) {
+        try {
+          nextMap[item.id] = await decryptVaultPayload(cryptoKey, item.encryptedEnvelope);
+        } catch {
+          nextMap[item.id] = null;
+        }
+      } else if (item?.dataUrl) {
+        nextMap[item.id] = item.dataUrl;
+      }
+    }
+    setDecryptedMap(nextMap);
+  };
+
+  const handleUnlockVault = async (e) => {
+    e.preventDefault();
+    if (!vaultPassphrase.trim()) {
+      showToast('Vault passphrase enter pannunga!');
+      return;
+    }
+
+    setVaultBusy(true);
+    try {
+      let salt = draft.vaultSalt || profile?.vaultSalt;
+      if (!salt) {
+        salt = generateVaultSalt();
+        setDraft((d) => ({ ...d, vaultSalt: salt }));
+        setProfile((prev) => ({
+          ...DEFAULT_PROFILE,
+          ...(prev || {}),
+          vaultSalt: salt,
+        }));
+      }
+
+      const derivedKey = await deriveVaultKey(vaultPassphrase, salt);
+      const currentDocs = Array.isArray(draft.documents) ? draft.documents : [];
+      const encryptedDocs = currentDocs.filter((d) => d?.encryptedEnvelope);
+
+      if (encryptedDocs.length > 0) {
+        try {
+          await decryptVaultPayload(derivedKey, encryptedDocs[0].encryptedEnvelope);
+        } catch {
+          showToast('Wrong vault passphrase! Decrypt panna mudiyala.');
+          setVaultBusy(false);
+          return;
+        }
+      }
+
+      vaultKeyRef.current = derivedKey;
+      setVaultUnlocked(true);
+      setVaultPassphrase('');
+      await decryptAllDocsIntoMemory(derivedKey, currentDocs);
+      showToast('Safe Folders unlocked in memory.');
+    } catch {
+      showToast('Vault unlock failed.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
 
   const handleSaveDetails = (e) => {
     e.preventDefault();
@@ -71,15 +163,22 @@ export default function ProfileVaultModal({
       ...DEFAULT_PROFILE,
       ...(prev || {}),
       ...draft,
+      vaultSalt: prev?.vaultSalt || draft.vaultSalt || '',
       documents: Array.isArray(prev?.documents) ? prev.documents : draft.documents,
     }));
     showToast('Profile details saved!');
-    onClose();
+    handleModalClose();
   };
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    if (!vaultUnlocked || !vaultKeyRef.current) {
+      showToast('First Vault passphrase-oda unlock pannunga!');
+      e.target.value = '';
+      return;
+    }
 
     if (file.size > 1.5 * 1024 * 1024) {
       showToast('File size 1.5 MB-ku kuraivaa irukkanum (smaller PDF/image select pannunga).');
@@ -88,8 +187,11 @@ export default function ProfileVaultModal({
     }
 
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
+      const plainDataUrl = ev.target.result;
       const folderToSave = DOC_FOLDERS.includes(selectedFolder) ? selectedFolder : 'Personal';
+      const encryptedEnvelope = await encryptVaultPayload(vaultKeyRef.current, plainDataUrl);
+
       const newDoc = {
         id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         title: docTitle.trim() || file.name,
@@ -98,7 +200,7 @@ export default function ProfileVaultModal({
         fileSizeKb: Math.max(1, Math.round(file.size / 1024)),
         folder: folderToSave,
         uploadedAt: new Date().toISOString().slice(0, 10),
-        dataUrl: ev.target.result,
+        encryptedEnvelope,
       };
 
       setProfile((prev) => {
@@ -108,8 +210,9 @@ export default function ProfileVaultModal({
         return { ...base, documents: updatedDocs };
       });
 
+      setDecryptedMap((prev) => ({ ...prev, [newDoc.id]: plainDataUrl }));
       setDocTitle('');
-      showToast(`Saved to "${folderToSave}" folder: ${newDoc.title}`);
+      showToast(`Encrypted & saved to "${folderToSave}": ${newDoc.title}`);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -121,6 +224,11 @@ export default function ProfileVaultModal({
       const filtered = (Array.isArray(base.documents) ? base.documents : []).filter((d) => d.id !== docId);
       setDraft((d) => ({ ...d, documents: filtered }));
       return { ...base, documents: filtered };
+    });
+    setDecryptedMap((prev) => {
+      const next = { ...prev };
+      delete next[docId];
+      return next;
     });
     showToast('Document removed.');
   };
@@ -152,7 +260,7 @@ export default function ProfileVaultModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleModalClose}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
           >
             <X className="w-5 h-5" />
@@ -283,7 +391,7 @@ export default function ProfileVaultModal({
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={handleModalClose}
                     className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
                   >
                     Cancel
@@ -299,8 +407,49 @@ export default function ProfileVaultModal({
             </form>
           ) : (
             <div className="space-y-4">
+              {!vaultUnlocked ? (
+                <form
+                  onSubmit={handleUnlockVault}
+                  className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3"
+                >
+                  <div className="flex items-center gap-2 text-amber-900 font-extrabold text-xs">
+                    <Lock className="w-4 h-4" />
+                    <span>Vault Locked — Enter Passphrase to Decrypt in Memory</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      value={vaultPassphrase}
+                      onChange={(e) => setVaultPassphrase(e.target.value)}
+                      placeholder="Enter vault passphrase (never saved in localStorage)"
+                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={vaultBusy}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-700 text-white hover:bg-amber-800 disabled:opacity-50"
+                    >
+                      {vaultBusy ? 'Unlocking...' : 'Unlock Vault'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                  <span className="text-emerald-800 font-bold flex items-center gap-1.5">
+                    <Unlock className="w-4 h-4" /> Unlocked in memory (AES-256-GCM)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={lockVaultInMemory}
+                    className="px-3 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold hover:bg-emerald-100"
+                  >
+                    Lock Vault
+                  </button>
+                </div>
+              )}
+
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <p className="text-xs font-extrabold text-slate-800">Upload Document into Folder</p>
+                <p className="text-xs font-extrabold text-slate-800">Upload Encrypted Document into Folder</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
@@ -323,11 +472,12 @@ export default function ProfileVaultModal({
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-500">Max file size: 1.5 MB • Stored safely</span>
+                  <span className="text-[11px] text-slate-500">Max file size: 1.5 MB • AES-GCM envelope</span>
                   <button
                     type="button"
+                    disabled={!vaultUnlocked}
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:bg-slate-300 transition"
                   >
                     <Upload className="w-3.5 h-3.5" /> Upload to {selectedFolder}
                   </button>
@@ -361,7 +511,11 @@ export default function ProfileVaultModal({
                     >
                       <Folder className="w-3.5 h-3.5" />
                       <span>{fld}</span>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-white/20' : 'bg-slate-100'}`}>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                          active ? 'bg-white/20' : 'bg-slate-100'
+                        }`}
+                      >
                         {count}
                       </span>
                     </button>
@@ -375,46 +529,49 @@ export default function ProfileVaultModal({
                     No documents in "{viewFolderFilter}" folder yet.
                   </div>
                 ) : (
-                  filteredDocs.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            {item.folder || 'Personal'}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            {item.fileSizeKb} KB • {item.uploadedAt}
-                          </span>
+                  filteredDocs.map((item) => {
+                    const usableUrl = decryptedMap[item.id] || (!item.encryptedEnvelope ? item.dataUrl : '');
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              {item.folder || 'Personal'}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {item.fileSizeKb} KB • {item.uploadedAt}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-slate-800 truncate mt-0.5">{item.title}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{item.fileName}</p>
                         </div>
-                        <p className="text-xs font-bold text-slate-800 truncate mt-0.5">{item.title}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{item.fileName}</p>
-                      </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {item.dataUrl && (
-                          <a
-                            href={item.dataUrl}
-                            download={item.fileName || `${item.title}.pdf`}
-                            className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                            title="Download Document"
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {usableUrl && (
+                            <a
+                              href={usableUrl}
+                              download={item.fileName || `${item.title}.pdf`}
+                              className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                              title="Download Document"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDoc(item.id)}
+                            className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
+                            title="Delete Document"
                           >
-                            <Download className="w-4 h-4" />
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDoc(item.id)}
-                          className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
-                          title="Delete Document"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

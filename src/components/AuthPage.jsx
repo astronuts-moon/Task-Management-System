@@ -10,6 +10,10 @@ import {
   UserPlus,
   ShieldCheck,
   AlertCircle,
+  KeyRound,
+  Fingerprint,
+  QrCode,
+  ArrowLeft,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
@@ -24,8 +28,32 @@ async function hashPassword(plainPassword) {
   return `plain:${plainPassword}`;
 }
 
-export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
+function toBase64Url(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = '';
+  for (let i = 0; i < arr.length; i += 1) {
+    binary += String.fromCharCode(arr[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(str) {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(str.length / 4) * 4, '=');
+  const binary = window.atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export default function AuthPage({
+  onAuthSuccess,
+  firestoreDb = null,
+  firebaseAuth = null,
+}) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [authStep, setAuthStep] = useState('credentials'); // 'credentials' | '2fa'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -33,12 +61,46 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const [pendingSession, setPendingSession] = useState(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [otpauthUrl, setOtpauthUrl] = useState('');
+  const [setupLoading, setSetupLoading] = useState(false);
+
   const getLocalUsers = () => {
     try {
       return JSON.parse(localStorage.getItem('tms_registered_users_v1') || '{}');
     } catch {
       return {};
     }
+  };
+
+  const getPasskeyStore = () => {
+    try {
+      return JSON.parse(localStorage.getItem('tms_passkeys_v1') || '{}');
+    } catch {
+      return {};
+    }
+  };
+
+  const savePasskeyRecord = (userKey, credentialId) => {
+    const store = getPasskeyStore();
+    store[userKey] = {
+      credentialId,
+      rpId: window.location.hostname,
+      createdAt: new Date().toISOString(),
+    };
+    localStorage.setItem('tms_passkeys_v1', JSON.stringify(store));
+  };
+
+  const getAuthHeaders = async () => {
+    const headers = { 'Content-Type': 'application/json' };
+    const currentUser = firebaseAuth?.currentUser;
+    if (currentUser && typeof currentUser.getIdToken === 'function') {
+      const idToken = await currentUser.getIdToken();
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+    return headers;
   };
 
   const passwordChecks = useMemo(() => {
@@ -64,6 +126,16 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
     const users = getLocalUsers();
     return Boolean(users[normalizedUsername]);
   }, [normalizedUsername, mode]);
+
+  const completeLogin = (sessionObj, method = '2fa') => {
+    const finalSession = {
+      ...sessionObj,
+      authMethod: method,
+      verifiedAt: new Date().toISOString(),
+    };
+    localStorage.setItem('tms_active_user_v1', JSON.stringify(finalSession));
+    setTimeout(() => onAuthSuccess(finalSession), 350);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -129,10 +201,14 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
         };
         localStorage.setItem('tms_registered_users_v1', JSON.stringify(localUsers));
 
-        const sessionObj = { username: cleanUser, loggedInAt: new Date().toISOString() };
-        localStorage.setItem('tms_active_user_v1', JSON.stringify(sessionObj));
-        setSuccessMsg(`Account created for "${cleanUser}"! Opening TMS...`);
-        setTimeout(() => onAuthSuccess(sessionObj), 500);
+        const sessionObj = {
+          username: cleanUser,
+          userKey,
+          loggedInAt: new Date().toISOString(),
+        };
+        setPendingSession(sessionObj);
+        setAuthStep('2fa');
+        setSuccessMsg(`Account created for "${cleanUser}". Complete 2FA or enroll a Passkey.`);
       } else {
         let foundUser = null;
 
@@ -166,13 +242,170 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
           return;
         }
 
-        const sessionObj = { username: foundUser.username, loggedInAt: new Date().toISOString() };
-        localStorage.setItem('tms_active_user_v1', JSON.stringify(sessionObj));
-        setSuccessMsg(`Welcome back, ${foundUser.username}!`);
-        setTimeout(() => onAuthSuccess(sessionObj), 400);
+        const sessionObj = {
+          username: foundUser.username,
+          userKey,
+          loggedInAt: new Date().toISOString(),
+        };
+        setPendingSession(sessionObj);
+        setAuthStep('2fa');
+        setSuccessMsg(`Password verified for ${foundUser.username}. Enter 6-digit 2FA or use Passkey.`);
       }
     } catch (err) {
       setErrorMsg(err?.message || 'Authentication error!');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSetupTotp = async () => {
+    setErrorMsg('');
+    setSetupLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/2fa/setup', {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ username: pendingSession?.username }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not generate 2FA QR code');
+      }
+      setQrDataUrl(data.qrDataUrl || '');
+      setOtpauthUrl(data.otpauthUrl || '');
+      setSuccessMsg('Scan the QR code in Google Authenticator / Authy, then enter the 6-digit code.');
+    } catch (err) {
+      setErrorMsg(err?.message || '2FA setup failed');
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const handleVerifyTotp = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const cleanCode = totpCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setErrorMsg('Valid 6-digit authenticator code podunga bro!');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/2fa/verify', {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ code: cleanCode, username: pendingSession?.username }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.verified) {
+        throw new Error(data.error || '2FA verification failed');
+      }
+      setSuccessMsg('2FA verified! Opening TMS...');
+      completeLogin(pendingSession, 'totp-2fa');
+    } catch (err) {
+      setErrorMsg(err?.message || '2FA verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegisterPasskey = async () => {
+    setErrorMsg('');
+    if (!window.PublicKeyCredential || !navigator.credentials?.create) {
+      setErrorMsg('Indha browser-la Passkey creation support illa.');
+      return;
+    }
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') {
+      setErrorMsg('Passkeys require HTTPS (deploy on Vercel/Firebase Hosting to test).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const userIdBytes = new TextEncoder().encode(pendingSession?.userKey || 'tms-user');
+      const credential = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: 'TMS Vault', id: window.location.hostname },
+          user: {
+            id: userIdBytes,
+            name: pendingSession?.username || 'user',
+            displayName: pendingSession?.username || 'TMS User',
+          },
+          pubKeyCredParams: [
+            { alg: -7, type: 'public-key' },
+            { alg: -257, type: 'public-key' },
+          ],
+          authenticatorSelection: {
+            userVerification: 'required',
+            residentKey: 'preferred',
+          },
+          timeout: 60000,
+        },
+      });
+
+      if (!credential) throw new Error('Passkey enrollment cancelled');
+      savePasskeyRecord(pendingSession?.userKey || 'default', credential.id);
+      setSuccessMsg('Biometric Passkey enrolled! Opening TMS...');
+      completeLogin(pendingSession, 'passkey-enrolled');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Passkey enrollment failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasskeyUnlock = async () => {
+    setErrorMsg('');
+    if (!window.PublicKeyCredential || !navigator.credentials?.get) {
+      setErrorMsg('Indha browser-la Passkey / Biometric support illa.');
+      return;
+    }
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') {
+      setErrorMsg('Passkeys require HTTPS (deploy on Vercel/Firebase Hosting to test).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const userKey = pendingSession?.userKey || normalizedUsername || 'default';
+      const stored = getPasskeyStore()[userKey];
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+
+      const publicKeyOptions = {
+        challenge,
+        rpId: window.location.hostname,
+        userVerification: 'required',
+        timeout: 60000,
+      };
+
+      if (stored?.credentialId) {
+        publicKeyOptions.allowCredentials = [
+          {
+            id: fromBase64Url(stored.credentialId),
+            type: 'public-key',
+          },
+        ];
+      }
+
+      const credential = await navigator.credentials.get({ publicKey: publicKeyOptions });
+      if (!credential) throw new Error('Biometric verification cancelled');
+
+      const sessionObj = pendingSession || {
+        username: username.trim() || 'Aravinth',
+        userKey,
+        loggedInAt: new Date().toISOString(),
+      };
+      setSuccessMsg('Biometric verified! Opening TMS...');
+      completeLogin(sessionObj, 'passkey-webauthn');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Biometric unlock failed');
     } finally {
       setLoading(false);
     }
@@ -193,6 +426,10 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
     </div>
   );
 
+  const hasSavedPasskey = Boolean(
+    getPasskeyStore()[pendingSession?.userKey || normalizedUsername]
+  );
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50/40 to-emerald-50/40 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 overflow-hidden">
@@ -204,44 +441,48 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
             <div>
               <h1 className="text-lg font-extrabold tracking-tight">OUSL SE & Finance Work OS</h1>
               <p className="text-xs text-indigo-200">
-                {mode === 'register'
+                {authStep === '2fa'
+                  ? 'Step 2: 2FA Authenticator & Biometric Passkey'
+                  : mode === 'register'
                   ? 'Register new account with unique username & SHA-256 security'
                   : 'Sign in to access your Task Management System'}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 mt-5 bg-white/10 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErrorMsg('');
-                setSuccessMsg('');
-              }}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                mode === 'login' ? 'bg-white text-indigo-900 shadow-sm' : 'text-indigo-100 hover:bg-white/10'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5" /> Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErrorMsg('');
-                setSuccessMsg('');
-              }}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                mode === 'register' ? 'bg-white text-indigo-900 shadow-sm' : 'text-indigo-100 hover:bg-white/10'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" /> Register
-            </button>
-          </div>
+          {authStep === 'credentials' && (
+            <div className="grid grid-cols-2 gap-1.5 mt-5 bg-white/10 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setErrorMsg('');
+                  setSuccessMsg('');
+                }}
+                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  mode === 'login' ? 'bg-white text-indigo-900 shadow-sm' : 'text-indigo-100 hover:bg-white/10'
+                }`}
+              >
+                <LogIn className="w-3.5 h-3.5" /> Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setErrorMsg('');
+                  setSuccessMsg('');
+                }}
+                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  mode === 'register' ? 'bg-white text-indigo-900 shadow-sm' : 'text-indigo-100 hover:bg-white/10'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" /> Register
+              </button>
+            </div>
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <div className="p-6 space-y-4">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
@@ -256,71 +497,167 @@ export default function AuthPage({ onAuthSuccess, firestoreDb = null }) {
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Username</label>
-            <div className="relative">
-              <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter unique username"
-                className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border focus:outline-none focus:ring-2 ${
-                  isUsernameTakenLocal
-                    ? 'border-rose-400 focus:ring-rose-500 bg-rose-50/30'
-                    : 'border-slate-200 focus:ring-indigo-500'
-                }`}
-              />
-            </div>
-            {isUsernameTakenLocal && (
-              <p className="text-[11px] font-bold text-rose-600 mt-1">
-                Already registered username! Vera username choose pannunga.
-              </p>
-            )}
-          </div>
+          {authStep === 'credentials' ? (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Username</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Enter unique username"
+                    className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border focus:outline-none focus:ring-2 ${
+                      isUsernameTakenLocal
+                        ? 'border-rose-400 focus:ring-rose-500 bg-rose-50/30'
+                        : 'border-slate-200 focus:ring-indigo-500'
+                    }`}
+                  />
+                </div>
+                {isUsernameTakenLocal && (
+                  <p className="text-[11px] font-bold text-rose-600 mt-1">
+                    Already registered username! Vera username choose pannunga.
+                  </p>
+                )}
+              </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {mode === 'register' && (
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
+                    Password Rules
+                  </p>
+                  <RuleItem ok={passwordChecks.aboveSix} label="Above 6 characters (minimum 7)" />
+                  <RuleItem ok={passwordChecks.hasUpper} label="At least 1 Capital letter (A - Z)" />
+                  <RuleItem ok={passwordChecks.hasLower} label="At least 1 Small letter (a - z)" />
+                  <RuleItem ok={passwordChecks.hasNumber} label="At least 1 Number (0 - 9)" />
+                  <RuleItem ok={passwordChecks.hasSymbol} label="At least 1 Symbol (@, #, $, !, _)" />
+                </div>
+              )}
+
               <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                type="submit"
+                disabled={loading || (mode === 'register' && (!isPasswordValid || isUsernameTakenLocal))}
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md transition"
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {loading ? 'Please wait...' : mode === 'register' ? 'Continue to 2FA Setup' : 'Continue to 2FA'}
               </button>
-            </div>
-          </div>
 
-          {mode === 'register' && (
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-                Password Rules
-              </p>
-              <RuleItem ok={passwordChecks.aboveSix} label="Above 6 characters (minimum 7)" />
-              <RuleItem ok={passwordChecks.hasUpper} label="At least 1 Capital letter (A - Z)" />
-              <RuleItem ok={passwordChecks.hasLower} label="At least 1 Small letter (a - z)" />
-              <RuleItem ok={passwordChecks.hasNumber} label="At least 1 Number (0 - 9)" />
-              <RuleItem ok={passwordChecks.hasSymbol} label="At least 1 Symbol (@, #, $, !, _)" />
+              {mode === 'login' && (
+                <button
+                  type="button"
+                  onClick={handlePasskeyUnlock}
+                  disabled={loading}
+                  className="w-full py-2.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center justify-center gap-2 transition"
+                >
+                  <Fingerprint className="w-4 h-4" />
+                  Sign in with Biometric Passkey
+                </button>
+              )}
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                <span>
+                  Account: <strong className="text-slate-900">{pendingSession?.username}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthStep('credentials');
+                    setTotpCode('');
+                    setErrorMsg('');
+                  }}
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back
+                </button>
+              </div>
+
+              <form onSubmit={handleVerifyTotp} className="space-y-3">
+                <label className="block text-xs font-bold text-slate-700">
+                  6-Digit Authenticator Code (TOTP)
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                    placeholder="000000"
+                    className="w-full pl-10 pr-4 py-2.5 text-sm tracking-widest font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
+                >
+                  {loading ? 'Verifying...' : 'Verify 2FA Code'}
+                </button>
+              </form>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSetupTotp}
+                  disabled={setupLoading}
+                  className="py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <QrCode className="w-4 h-4 text-indigo-600" />
+                  {setupLoading ? 'Generating...' : 'Setup QR / Secret'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={hasSavedPasskey ? handlePasskeyUnlock : handleRegisterPasskey}
+                  disabled={loading}
+                  className="py-2.5 px-3 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Fingerprint className="w-4 h-4" />
+                  {hasSavedPasskey ? 'Unlock Passkey' : 'Enroll Passkey'}
+                </button>
+              </div>
+
+              {qrDataUrl && (
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+                  <img
+                    src={qrDataUrl}
+                    alt="Authenticator QR Code"
+                    className="w-36 h-36 mx-auto rounded-xl bg-white p-2 border border-slate-200"
+                  />
+                  {otpauthUrl && (
+                    <p className="text-[10px] font-mono text-slate-500 break-all">{otpauthUrl}</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
-
-          <button
-            type="submit"
-            disabled={loading || (mode === 'register' && (!isPasswordValid || isUsernameTakenLocal))}
-            className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md transition"
-          >
-            {loading ? 'Please wait...' : mode === 'register' ? 'Register Account' : 'Login Now'}
-          </button>
-        </form>
+        </div>
       </div>
     </div>
   );
