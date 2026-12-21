@@ -117,14 +117,14 @@ export default function ItLabTab({
   const handleSendEmergencyMsg = (e) => {
     e.preventDefault();
     if (!waGroupMsg.trim()) return;
-    const msg = `🚨 *IT Class Important Notice*\n\n${waGroupMsg.trim()}\n\n— Weekend IT Academy`;
+    const msg = `🚨 *IT Class Important Notice*\n\n${waGroupMsg.trim()}\n\n— IT Academy`;
     openWhatsAppShare(msg);
     setWaGroupMsg('');
     showToast('Opening WhatsApp to send emergency message!');
   };
 
   const handlePublishToParents = () => {
-    const msg = `📢 *Student Performance Report Updated!*\n\nAssalamu Alaikum / Dear Parents,\nThis month's IT Class attendance, 5★ book keeping, answering rate, timing & overall performance have been updated.\n\n🔗 *View Parent Dashboard:*\n${parentPortalUrl}\n\n— Weekend IT Academy (Grade 6–9)`;
+    const msg = `📢 *Student Performance Report Updated!*\n\nவணக்கம் / அன்புள்ள பெற்றோர்களே,\nஇந்த மாதத்திற்கான தகவல் தொழில்நுட்ப (IT) வகுப்பில் வருகை, 5★ நட்சத்திர மதிப்பீடு, பதிலளிக்கும் விகிதம், நேர மேலாண்மை மற்றும் ஒட்டுமொத்த செயல்பாடு குறித்த விவரங்கள் புதுப்பிக்கப்பட்டுள்ளன.\n\n🔗 *View Parent Dashboard:*\n${parentPortalUrl}\n\n— IT Academy (Grade 6–9)`;
     openWhatsAppShare(msg);
     showToast('Parent Dashboard link ready in WhatsApp!');
   };
