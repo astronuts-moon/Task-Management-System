@@ -89,7 +89,7 @@ export default function ItLabTab({
   stats,
   showToast,
 }) {
-  const [itBatchFilter, setItBatchFilter] = useState('All');
+  const [gradeFilter, setGradeFilter] = useState('All');
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [expandedStudentId, setExpandedStudentId] = useState(null);
 
@@ -334,9 +334,9 @@ export default function ItLabTab({
   };
 
   const filteredItStudents =
-    itBatchFilter === 'All'
+    gradeFilter === 'All'
       ? rankedItStudents
-      : rankedItStudents.filter((s) => s.batch === itBatchFilter);
+      : rankedItStudents.filter((s) => s.grade === gradeFilter);
 
   return (
     <div className="space-y-6">
@@ -384,17 +384,25 @@ export default function ItLabTab({
               <ClipboardCheck className="w-4 h-4 text-teal-600" />
               Monthly Register ({selectedMonth}) — 25% Each Overall
             </h3>
-            {['All', 'Batch A (6:00 - 7:00 PM)', 'Batch B (7:00 - 8:30 PM)'].map((b) => (
-              <button
-                key={b}
-                onClick={() => setItBatchFilter(b)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                  itBatchFilter === b ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {b === 'All' ? 'All Grades (6-9)' : b}
-              </button>
-            ))}
+            {['All', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].map((g) => {
+              const count =
+                g === 'All'
+                  ? rankedItStudents.length
+                  : rankedItStudents.filter((s) => s.grade === g).length;
+              return (
+                <button
+                  key={g}
+                  onClick={() => setGradeFilter(g)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    gradeFilter === g
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {g === 'All' ? `All (${count})` : `${g} (${count})`}
+                </button>
+              );
+            })}
           </div>
 
           <form onSubmit={handleAddItStudent} className="flex flex-wrap sm:flex-nowrap gap-2">
