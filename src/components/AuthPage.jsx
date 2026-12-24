@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   User,
   Lock,
@@ -14,6 +14,9 @@ import {
   Fingerprint,
   QrCode,
   ArrowLeft,
+  Mail,
+  Smartphone,
+  RotateCcw,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
@@ -53,7 +56,7 @@ export default function AuthPage({
   firebaseAuth = null,
 }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [authStep, setAuthStep] = useState('credentials'); // 'credentials' | '2fa'
+  const [authStep, setAuthStep] = useState('credentials'); // 'credentials' | '2fa' | 'forgot-request' | 'forgot-verify' | 'forgot-reset'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -66,6 +69,23 @@ export default function AuthPage({
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [otpauthUrl, setOtpauthUrl] = useState('');
   const [setupLoading, setSetupLoading] = useState(false);
+
+  // Forgot Password + OTP states
+  const [otpChannel, setOtpChannel] = useState('email'); // 'email' | 'mobile'
+  const [otpTarget, setOtpTarget] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [demoOtpCode, setDemoOtpCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const getLocalUsers = () => {
     try {
@@ -103,15 +123,16 @@ export default function AuthPage({
     return headers;
   };
 
-  const passwordChecks = useMemo(() => {
-    return {
-      aboveSix: password.length > 6,
-      hasUpper: /[A-Z]/.test(password),
-      hasLower: /[a-z]/.test(password),
-      hasNumber: /[0-9]/.test(password),
-      hasSymbol: /[^A-Za-z0-9]/.test(password),
-    };
-  }, [password]);
+  const evaluatePassword = (pwd) => ({
+    aboveSix: pwd.length > 6,
+    hasUpper: /[A-Z]/.test(pwd),
+    hasLower: /[a-z]/.test(pwd),
+    hasNumber: /[0-9]/.test(pwd),
+    hasSymbol: /[^A-Za-z0-9]/.test(pwd),
+  });
+
+  const passwordChecks = useMemo(() => evaluatePassword(password), [password]);
+  const newPasswordChecks = useMemo(() => evaluatePassword(newPassword), [newPassword]);
 
   const isPasswordValid =
     passwordChecks.aboveSix &&
@@ -119,6 +140,13 @@ export default function AuthPage({
     passwordChecks.hasLower &&
     passwordChecks.hasNumber &&
     passwordChecks.hasSymbol;
+
+  const isNewPasswordValid =
+    newPasswordChecks.aboveSix &&
+    newPasswordChecks.hasUpper &&
+    newPasswordChecks.hasLower &&
+    newPasswordChecks.hasNumber &&
+    newPasswordChecks.hasSymbol;
 
   const normalizedUsername = username.trim().toLowerCase();
   const isUsernameTakenLocal = useMemo(() => {
@@ -135,6 +163,240 @@ export default function AuthPage({
     };
     localStorage.setItem('tms_active_user_v1', JSON.stringify(finalSession));
     setTimeout(() => onAuthSuccess(finalSession), 350);
+  };
+
+  const resetForgotFlow = (backTo = 'credentials') => {
+    setAuthStep(backTo);
+    setOtpCode('');
+    setOtpChallengeId('');
+    setDemoOtpCode('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setResendCooldown(0);
+    setErrorMsg('');
+    setSuccessMsg('');
+  };
+
+  const handleSendOtp = async (e) => {
+    if (e) e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanUser = username.trim();
+    const userKey = cleanUser.toLowerCase();
+    const cleanTarget = otpTarget.trim();
+
+    if (!cleanUser) {
+      setErrorMsg('Username enter pannunga bro!');
+      return;
+    }
+
+    if (otpChannel === 'email') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget)) {
+        setErrorMsg('Valid email address enter pannunga.');
+        return;
+      }
+    } else {
+      const digits = cleanTarget.replace(/\D/g, '');
+      if (digits.length < 9) {
+        setErrorMsg('Valid mobile number enter pannunga (e.g. +94771234567).');
+        return;
+      }
+    }
+
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          username: cleanUser,
+          userKey,
+          channel: otpChannel,
+          target: cleanTarget,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setOtpChallengeId(data.challengeId || `otp-${Date.now()}`);
+        setDemoOtpCode('');
+        setAuthStep('forgot-verify');
+        setResendCooldown(60);
+        setSuccessMsg(
+          `OTP sent to your ${otpChannel === 'email' ? 'email' : 'mobile'} (${cleanTarget}).`
+        );
+        return;
+      }
+
+      // Fallback demo OTP when backend OTP route is not deployed yet
+      const generated = String(Math.floor(100000 + Math.random() * 900000));
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      const challengeId = `local-${Date.now()}`;
+      localStorage.setItem(
+        'tms_pending_otp_v1',
+        JSON.stringify({
+          challengeId,
+          userKey,
+          channel: otpChannel,
+          target: cleanTarget,
+          code: generated,
+          expiresAt,
+        })
+      );
+      setOtpChallengeId(challengeId);
+      setDemoOtpCode(generated);
+      setAuthStep('forgot-verify');
+      setResendCooldown(60);
+      setSuccessMsg(
+        `API route illa — test mode OTP generated (${generated}) for ${cleanTarget}.`
+      );
+    } catch {
+      const generated = String(Math.floor(100000 + Math.random() * 900000));
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      const challengeId = `local-${Date.now()}`;
+      localStorage.setItem(
+        'tms_pending_otp_v1',
+        JSON.stringify({
+          challengeId,
+          userKey,
+          channel: otpChannel,
+          target: cleanTarget,
+          code: generated,
+          expiresAt,
+        })
+      );
+      setOtpChallengeId(challengeId);
+      setDemoOtpCode(generated);
+      setAuthStep('forgot-verify');
+      setResendCooldown(60);
+      setSuccessMsg(`Offline/Test OTP: ${generated}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanCode = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setErrorMsg('6-digit OTP enter pannunga bro!');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          challengeId: otpChallengeId,
+          code: cleanCode,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.verified) {
+          setAuthStep('forgot-reset');
+          setSuccessMsg('OTP verified! Ippo pudhu password set pannunga.');
+          return;
+        }
+      }
+
+      const raw = localStorage.getItem('tms_pending_otp_v1');
+      const saved = raw ? JSON.parse(raw) : null;
+      if (!saved || saved.challengeId !== otpChallengeId) {
+        setErrorMsg('OTP session expire aagiduchu. Thirumba Send OTP pannunga.');
+        return;
+      }
+      if (Date.now() > saved.expiresAt) {
+        setErrorMsg('OTP time mudinjiduchu (5 mins). Resend pannunga.');
+        return;
+      }
+      if (saved.code !== cleanCode) {
+        setErrorMsg('Wrong OTP! Correct 6-digit code podunga.');
+        return;
+      }
+
+      setAuthStep('forgot-reset');
+      setSuccessMsg('OTP verified! Ippo pudhu password set pannunga.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'OTP verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanUser = username.trim();
+    const userKey = cleanUser.toLowerCase();
+
+    if (!isNewPasswordValid) {
+      setErrorMsg('New password rules ellam pass aaganum (>6 chars, A-Z, a-z, 0-9, symbol).');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMsg('New password and Confirm password match aagala.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const newHash = await hashPassword(newPassword);
+      const localUsers = getLocalUsers();
+      const existingLocal = localUsers[userKey] || {
+        username: cleanUser,
+        createdAt: new Date().toISOString(),
+      };
+
+      localUsers[userKey] = {
+        ...existingLocal,
+        username: existingLocal.username || cleanUser,
+        recoveryChannel: otpChannel,
+        recoveryTarget: otpTarget.trim(),
+        passwordHash: newHash,
+        hashAlgorithm: 'SHA-256',
+        updatedAt: new Date().toISOString(),
+      };
+      localStorage.setItem('tms_registered_users_v1', JSON.stringify(localUsers));
+
+      if (firestoreDb) {
+        const userRef = doc(firestoreDb, 'tms_users', userKey);
+        await setDoc(
+          userRef,
+          {
+            username: existingLocal.username || cleanUser,
+            usernameLower: userKey,
+            recoveryChannel: otpChannel,
+            recoveryTarget: otpTarget.trim(),
+            passwordHash: newHash,
+            hashAlgorithm: 'SHA-256',
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
+
+      localStorage.removeItem('tms_pending_otp_v1');
+      setPassword(newPassword);
+      setMode('login');
+      resetForgotFlow('credentials');
+      setSuccessMsg('Password updated! Ippo pudhu password vachu Login pannunga.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Password reset failed');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -237,7 +499,7 @@ export default function AuthPage({
           (foundUser.password && foundUser.password === password);
 
         if (!matchesHash) {
-          setErrorMsg('Wrong password bro! Thirumba check panni podunga.');
+          setErrorMsg('Wrong password bro! Forgot Password click panni OTP moolama reset pannunga.');
           setLoading(false);
           return;
         }
@@ -443,6 +705,8 @@ export default function AuthPage({
               <p className="text-xs text-indigo-200">
                 {authStep === '2fa'
                   ? 'Step 2: 2FA Authenticator & Biometric Passkey'
+                  : authStep.startsWith('forgot-')
+                  ? 'Password Recovery via Email / Mobile OTP'
                   : mode === 'register'
                   ? 'Register new account with unique username & SHA-256 security'
                   : 'Sign in to access your Task Management System'}
@@ -497,7 +761,14 @@ export default function AuthPage({
             </div>
           )}
 
-          {authStep === 'credentials' ? (
+          {demoOtpCode && authStep === 'forgot-verify' && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold flex items-center justify-between">
+              <span>Test Mode OTP:</span>
+              <span className="font-mono text-sm tracking-widest">{demoOtpCode}</span>
+            </div>
+          )}
+
+          {authStep === 'credentials' && (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">Username</label>
@@ -523,7 +794,22 @@ export default function AuthPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700">Password</label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                        setAuthStep('forgot-request');
+                      }}
+                      className="text-xs font-bold text-indigo-600 hover:underline"
+                    >
+                      Forgot Password?
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -576,7 +862,194 @@ export default function AuthPage({
                 </button>
               )}
             </form>
-          ) : (
+          )}
+
+          {authStep === 'forgot-request' && (
+            <form onSubmit={handleSendOtp} className="space-y-4">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                <span className="font-bold text-slate-800">Send OTP to recover password</span>
+                <button
+                  type="button"
+                  onClick={() => resetForgotFlow('credentials')}
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back to Login
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOtpChannel('email')}
+                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    otpChannel === 'email'
+                      ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <Mail className="w-4 h-4" /> Email OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOtpChannel('mobile')}
+                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    otpChannel === 'mobile'
+                      ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <Smartphone className="w-4 h-4" /> Mobile OTP
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Account Username</label>
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Enter registered username"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {otpChannel === 'email' ? 'Registered Email Address' : 'Registered Mobile Number'}
+                </label>
+                <input
+                  type={otpChannel === 'email' ? 'email' : 'tel'}
+                  value={otpTarget}
+                  onChange={(e) => setOtpTarget(e.target.value)}
+                  placeholder={otpChannel === 'email' ? 'name@example.com' : '+94 77 123 4567'}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
+              >
+                {loading ? 'Sending OTP...' : 'Send 6-Digit OTP'}
+              </button>
+            </form>
+          )}
+
+          {authStep === 'forgot-verify' && (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                <span className="truncate">
+                  Sent to <strong className="text-slate-900">{otpTarget}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAuthStep('forgot-request')}
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Change
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Enter 6-Digit OTP</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="000000"
+                  className="w-full px-4 py-2.5 text-sm tracking-widest font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
+              >
+                {loading ? 'Verifying...' : 'Verify OTP'}
+              </button>
+
+              <button
+                type="button"
+                disabled={loading || resendCooldown > 0}
+                onClick={() => handleSendOtp()}
+                className="w-full py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
+              </button>
+            </form>
+          )}
+
+          {authStep === 'forgot-reset' && (
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                <span>
+                  Resetting for <strong className="text-slate-900">{username.trim()}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => resetForgotFlow('credentials')}
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Cancel
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">New Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new strong password"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Confirm New Password</label>
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                <RuleItem ok={newPasswordChecks.aboveSix} label="Above 6 characters (minimum 7)" />
+                <RuleItem ok={newPasswordChecks.hasUpper} label="At least 1 Capital letter (A - Z)" />
+                <RuleItem ok={newPasswordChecks.hasLower} label="At least 1 Small letter (a - z)" />
+                <RuleItem ok={newPasswordChecks.hasNumber} label="At least 1 Number (0 - 9)" />
+                <RuleItem ok={newPasswordChecks.hasSymbol} label="At least 1 Symbol (@, #, $, !, _)" />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || !isNewPasswordValid || newPassword !== confirmNewPassword}
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
+              >
+                {loading ? 'Updating Password...' : 'Save New Password'}
+              </button>
+            </form>
+          )}
+
+          {authStep === '2fa' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                 <span>
