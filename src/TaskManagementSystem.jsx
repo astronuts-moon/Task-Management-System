@@ -31,9 +31,12 @@ import {
   Calculator,
   ShieldCheck,
   Plus,
+  Wallet,
+  MoreVertical,
+  UserCircle2,
+  LogOut,
 } from 'lucide-react';
 
-import { MoreVertical, UserCircle2, LogOut } from 'lucide-react'; // munnadi irukkura lucide-react import-la serthukkonga
 import ProfileVaultModal from './components/ProfileVaultModal';
 import AuthPage from './components/AuthPage';
 import AstrologyPanchangamTab from './AstrologyPanchangamTab';
@@ -42,6 +45,7 @@ import OuslClassTab from './tabs/OuslClassTab';
 import FinanceWorkTab from './tabs/FinanceWorkTab';
 import ItLabTab from './tabs/ItLabTab';
 import DailyMasterTab from './tabs/DailyMasterTab';
+import FinancialFactTab from './tabs/FinancialFactTab';
 import { ProgressDonutChart, WorkBreakdownDonut } from './components/ProgressCharts';
 import {
   RTDB_BASE_URL,
@@ -154,6 +158,8 @@ export default function App() {
   const [quarterlyTasks, setQuarterlyTasks] = useState(() => loadState('ousl_fin_quarterly_v2', INITIAL_QUARTERLY));
   const [semiAnnualTasks, setSemiAnnualTasks] = useState(() => loadState('ousl_fin_semi_v2', INITIAL_SEMI_ANNUAL));
   const [annuallyTasks, setAnnuallyTasks] = useState(() => loadState('ousl_fin_annual_v2', INITIAL_ANNUALLY));
+  const [financeData, setFinanceData] = useState(() => loadState('tms_financial_fact_v1', {}));
+
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -282,6 +288,8 @@ export default function App() {
   useEffect(() => localStorage.setItem('ousl_fin_ai_provider', aiProvider), [aiProvider]);
   useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
   useEffect(() => localStorage.setItem('ousl_fin_astro_sync_v1', JSON.stringify(astroSyncData)), [astroSyncData]);
+  useEffect(() => localStorage.setItem('tms_financial_fact_v1', JSON.stringify(financeData)), [financeData]);
+
 
   useEffect(() => {
     aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -371,6 +379,7 @@ export default function App() {
         if (Array.isArray(data.quarterlyTasks)) setQuarterlyTasks(data.quarterlyTasks);
         if (Array.isArray(data.semiAnnualTasks)) setSemiAnnualTasks(data.semiAnnualTasks);
         if (Array.isArray(data.annuallyTasks)) setAnnuallyTasks(data.annuallyTasks);
+        if (data.financeData) setFinanceData(data.financeData);
         showToast('Backup restored successfully!');
       } catch {
         showToast('Invalid JSON backup file.');
@@ -835,6 +844,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
       quarterlyTasks,
       semiAnnualTasks,
       annuallyTasks,
+      financeData,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1760,6 +1770,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               { id: 'daily', label: 'Daily Routine', icon: Sun },
               { id: 'master', label: 'Master To-Do List', icon: CalendarDays },
               { id: 'astrology', label: 'Jathagam & Panchangam', icon: Sparkles },
+              { id: 'financial_fact', label: 'Financial Fact', icon: Wallet },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -2081,6 +2092,14 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
             onAddWeeklyTodo={handleAstroAddWeeklyTodo}
             syncPayload={astroSyncData}
             onSaveSyncPayload={(payload) => setAstroSyncData(payload)}
+          />
+        )}
+
+        {activeTab === 'financial_fact' && (
+          <FinancialFactTab
+            financeData={financeData}
+            setFinanceData={setFinanceData}
+            showToast={showToast}
           />
         )}
       </main>
