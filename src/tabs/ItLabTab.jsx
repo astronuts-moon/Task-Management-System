@@ -146,15 +146,29 @@ export default function ItLabTab({
     }
   });
 
-  const handleDeleteComplaint = (complaint) => {
-    setItComplaints((prev) => prev.filter((item) => item.id !== complaint.id));
-    setDismissedComplaintIds((prev) => {
-      const updated = Array.from(new Set([...prev, complaint.id]));
-      localStorage.setItem('ousl_fin_dismissed_complaints_v1', JSON.stringify(updated));
-      return updated;
+  const handleDeleteComplaint = async (item) => {
+    const targetId = item?.id;
+    if (!targetId) return;
+
+    // 1. Update UI + local cache together
+    setComplaints((prev) => {
+    const next = prev.filter((c) => c.id !== targetId);
+    try {
+      localStorage.setItem('tms_it_complaints_v1', JSON.stringify(next));
+    } catch {}
+    return next;
     });
-    showToast(`Deleted complaint for ${complaint.studentName}`);
+
+    // 2. Delete from Firestore if present
+    try {
+      if (firestoreDb) {
+        await deleteDoc(doc(firestoreDb, 'it_class_complaints', targetId));
+      }
+    } catch (err) {
+      console.error('Delete failed:', err);
+    }
   };
+
 
   const syncComplaintsFromSheet = useCallback(
     async (notify = false) => {
