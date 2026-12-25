@@ -15,7 +15,6 @@ import {
   QrCode,
   ArrowLeft,
   Mail,
-  Smartphone,
   RotateCcw,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -70,12 +69,10 @@ export default function AuthPage({
   const [otpauthUrl, setOtpauthUrl] = useState('');
   const [setupLoading, setSetupLoading] = useState(false);
 
-  // Forgot Password + OTP states
-  const [otpChannel, setOtpChannel] = useState('email'); // 'email' | 'mobile'
-  const [otpTarget, setOtpTarget] = useState('');
+  // Forgot Password + Email OTP states
+  const [otpEmail, setOtpEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState('');
-  const [demoOtpCode, setDemoOtpCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -169,7 +166,6 @@ export default function AuthPage({
     setAuthStep(backTo);
     setOtpCode('');
     setOtpChallengeId('');
-    setDemoOtpCode('');
     setNewPassword('');
     setConfirmNewPassword('');
     setResendCooldown(0);
@@ -184,24 +180,16 @@ export default function AuthPage({
 
     const cleanUser = username.trim();
     const userKey = cleanUser.toLowerCase();
-    const cleanTarget = otpTarget.trim();
+    const cleanEmail = otpEmail.trim().toLowerCase();
 
     if (!cleanUser) {
       setErrorMsg('Username enter pannunga bro!');
       return;
     }
 
-    if (otpChannel === 'email') {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget)) {
-        setErrorMsg('Valid email address enter pannunga.');
-        return;
-      }
-    } else {
-      const digits = cleanTarget.replace(/\D/g, '');
-      if (digits.length < 9) {
-        setErrorMsg('Valid mobile number enter pannunga (e.g. +94771234567).');
-        return;
-      }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Valid email address enter pannunga.');
+      return;
     }
 
     setLoading(true);
@@ -213,65 +201,26 @@ export default function AuthPage({
         body: JSON.stringify({
           username: cleanUser,
           userKey,
-          channel: otpChannel,
-          target: cleanTarget,
+          channel: 'email',
+          email: cleanEmail,
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setOtpChallengeId(data.challengeId || `otp-${Date.now()}`);
-        setDemoOtpCode('');
-        setAuthStep('forgot-verify');
-        setResendCooldown(60);
-        setSuccessMsg(
-          `OTP sent to your ${otpChannel === 'email' ? 'email' : 'mobile'} (${cleanTarget}).`
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.challengeId) {
+        setErrorMsg(
+          data.error ||
+            'Email OTP anuppa mudiyala. Vercel API (/api/auth/send-otp) matrum RESEND_API_KEY check pannunga.'
         );
         return;
       }
 
-      // Fallback demo OTP when backend OTP route is not deployed yet
-      const generated = String(Math.floor(100000 + Math.random() * 900000));
-      const expiresAt = Date.now() + 5 * 60 * 1000;
-      const challengeId = `local-${Date.now()}`;
-      localStorage.setItem(
-        'tms_pending_otp_v1',
-        JSON.stringify({
-          challengeId,
-          userKey,
-          channel: otpChannel,
-          target: cleanTarget,
-          code: generated,
-          expiresAt,
-        })
-      );
-      setOtpChallengeId(challengeId);
-      setDemoOtpCode(generated);
+      setOtpChallengeId(data.challengeId);
       setAuthStep('forgot-verify');
       setResendCooldown(60);
-      setSuccessMsg(
-        `API route illa — test mode OTP generated (${generated}) for ${cleanTarget}.`
-      );
-    } catch {
-      const generated = String(Math.floor(100000 + Math.random() * 900000));
-      const expiresAt = Date.now() + 5 * 60 * 1000;
-      const challengeId = `local-${Date.now()}`;
-      localStorage.setItem(
-        'tms_pending_otp_v1',
-        JSON.stringify({
-          challengeId,
-          userKey,
-          channel: otpChannel,
-          target: cleanTarget,
-          code: generated,
-          expiresAt,
-        })
-      );
-      setOtpChallengeId(challengeId);
-      setDemoOtpCode(generated);
-      setAuthStep('forgot-verify');
-      setResendCooldown(60);
-      setSuccessMsg(`Offline/Test OTP: ${generated}`);
+      setSuccessMsg(`OTP unga email-ku (${cleanEmail}) anuppiyachu! Inbox / Spam check pannunga.`);
+    } catch (err) {
+      setErrorMsg(err?.message || 'OTP server-ai reach panna mudiyala. Vercel deployment check pannunga.');
     } finally {
       setLoading(false);
     }
@@ -288,6 +237,11 @@ export default function AuthPage({
       return;
     }
 
+    if (!otpChallengeId) {
+      setErrorMsg('OTP session illa. Thirumba Send OTP pannunga.');
+      return;
+    }
+
     setLoading(true);
     try {
       const headers = await getAuthHeaders();
@@ -300,27 +254,9 @@ export default function AuthPage({
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.verified) {
-          setAuthStep('forgot-reset');
-          setSuccessMsg('OTP verified! Ippo pudhu password set pannunga.');
-          return;
-        }
-      }
-
-      const raw = localStorage.getItem('tms_pending_otp_v1');
-      const saved = raw ? JSON.parse(raw) : null;
-      if (!saved || saved.challengeId !== otpChallengeId) {
-        setErrorMsg('OTP session expire aagiduchu. Thirumba Send OTP pannunga.');
-        return;
-      }
-      if (Date.now() > saved.expiresAt) {
-        setErrorMsg('OTP time mudinjiduchu (5 mins). Resend pannunga.');
-        return;
-      }
-      if (saved.code !== cleanCode) {
-        setErrorMsg('Wrong OTP! Correct 6-digit code podunga.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.verified) {
+        setErrorMsg(data.error || 'Wrong or expired OTP code.');
         return;
       }
 
@@ -362,8 +298,8 @@ export default function AuthPage({
       localUsers[userKey] = {
         ...existingLocal,
         username: existingLocal.username || cleanUser,
-        recoveryChannel: otpChannel,
-        recoveryTarget: otpTarget.trim(),
+        recoveryChannel: 'email',
+        recoveryEmail: otpEmail.trim().toLowerCase(),
         passwordHash: newHash,
         hashAlgorithm: 'SHA-256',
         updatedAt: new Date().toISOString(),
@@ -377,8 +313,8 @@ export default function AuthPage({
           {
             username: existingLocal.username || cleanUser,
             usernameLower: userKey,
-            recoveryChannel: otpChannel,
-            recoveryTarget: otpTarget.trim(),
+            recoveryChannel: 'email',
+            recoveryEmail: otpEmail.trim().toLowerCase(),
             passwordHash: newHash,
             hashAlgorithm: 'SHA-256',
             updatedAt: new Date().toISOString(),
@@ -387,7 +323,6 @@ export default function AuthPage({
         );
       }
 
-      localStorage.removeItem('tms_pending_otp_v1');
       setPassword(newPassword);
       setMode('login');
       resetForgotFlow('credentials');
@@ -499,7 +434,7 @@ export default function AuthPage({
           (foundUser.password && foundUser.password === password);
 
         if (!matchesHash) {
-          setErrorMsg('Wrong password bro! Forgot Password click panni OTP moolama reset pannunga.');
+          setErrorMsg('Wrong password bro! Forgot Password click panni Email OTP moolama reset pannunga.');
           setLoading(false);
           return;
         }
@@ -706,7 +641,7 @@ export default function AuthPage({
                 {authStep === '2fa'
                   ? 'Step 2: 2FA Authenticator & Biometric Passkey'
                   : authStep.startsWith('forgot-')
-                  ? 'Password Recovery via Email / Mobile OTP'
+                  ? 'Password Recovery via Email OTP'
                   : mode === 'register'
                   ? 'Register new account with unique username & SHA-256 security'
                   : 'Sign in to access your Task Management System'}
@@ -758,13 +693,6 @@ export default function AuthPage({
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
               <span>{successMsg}</span>
-            </div>
-          )}
-
-          {demoOtpCode && authStep === 'forgot-verify' && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold flex items-center justify-between">
-              <span>Test Mode OTP:</span>
-              <span className="font-mono text-sm tracking-widest">{demoOtpCode}</span>
             </div>
           )}
 
@@ -867,38 +795,15 @@ export default function AuthPage({
           {authStep === 'forgot-request' && (
             <form onSubmit={handleSendOtp} className="space-y-4">
               <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-                <span className="font-bold text-slate-800">Send OTP to recover password</span>
+                <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-indigo-600" /> Email OTP Recovery
+                </span>
                 <button
                   type="button"
                   onClick={() => resetForgotFlow('credentials')}
                   className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Back to Login
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setOtpChannel('email')}
-                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                    otpChannel === 'email'
-                      ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <Mail className="w-4 h-4" /> Email OTP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOtpChannel('mobile')}
-                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                    otpChannel === 'mobile'
-                      ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <Smartphone className="w-4 h-4" /> Mobile OTP
                 </button>
               </div>
 
@@ -914,14 +819,12 @@ export default function AuthPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  {otpChannel === 'email' ? 'Registered Email Address' : 'Registered Mobile Number'}
-                </label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Registered Email Address</label>
                 <input
-                  type={otpChannel === 'email' ? 'email' : 'tel'}
-                  value={otpTarget}
-                  onChange={(e) => setOtpTarget(e.target.value)}
-                  placeholder={otpChannel === 'email' ? 'name@example.com' : '+94 77 123 4567'}
+                  type="email"
+                  value={otpEmail}
+                  onChange={(e) => setOtpEmail(e.target.value)}
+                  placeholder="name@example.com"
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -931,7 +834,7 @@ export default function AuthPage({
                 disabled={loading}
                 className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
               >
-                {loading ? 'Sending OTP...' : 'Send 6-Digit OTP'}
+                {loading ? 'Sending Email OTP...' : 'Send 6-Digit Email OTP'}
               </button>
             </form>
           )}
@@ -940,7 +843,7 @@ export default function AuthPage({
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                 <span className="truncate">
-                  Sent to <strong className="text-slate-900">{otpTarget}</strong>
+                  OTP sent to <strong className="text-slate-900">{otpEmail}</strong>
                 </span>
                 <button
                   type="button"
@@ -952,7 +855,7 @@ export default function AuthPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Enter 6-Digit OTP</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Enter 6-Digit Email OTP</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -979,7 +882,7 @@ export default function AuthPage({
                 className="w-full py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
+                {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend Email OTP'}
               </button>
             </form>
           )}
