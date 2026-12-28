@@ -3,22 +3,15 @@ import {
   LayoutDashboard,
   Sun,
   CalendarDays,
-  RotateCcw,
-  Download,
-  Upload,
   Cloud,
-  CloudOff,
   Copy,
   ArrowUpFromLine,
   ArrowDownToLine,
-  KeyRound,
   Sparkles,
-  Flame,
   Target,
   Briefcase,
   GraduationCap,
   X,
-  Check,
   RefreshCw,
   UsersRound,
   Bot,
@@ -35,9 +28,11 @@ import {
   MoreVertical,
   UserCircle2,
   LogOut,
+  Check,
 } from 'lucide-react';
 
 import ProfileVaultModal from './components/ProfileVaultModal';
+import IosDashboardOverview from './components/IosDashboardOverview';
 import AuthPage from './components/AuthPage';
 import AstrologyPanchangamTab from './AstrologyPanchangamTab';
 import { useCloudSync } from './hooks/useCloudSync';
@@ -46,7 +41,6 @@ import FinanceWorkTab from './tabs/FinanceWorkTab';
 import ItLabTab from './tabs/ItLabTab';
 import DailyMasterTab from './tabs/DailyMasterTab';
 import FinancialFactTab from './tabs/FinancialFactTab';
-import { ProgressDonutChart, WorkBreakdownDonut } from './components/ProgressCharts';
 import {
   RTDB_BASE_URL,
   FULL_DAYS,
@@ -55,8 +49,6 @@ import {
   ALL_ACADEMIC_COMPONENTS,
   STATUS_CYCLE,
   WORK_CATEGORIES,
-  WORK_CATEGORY_STYLES,
-  PRIORITY_STYLES,
   INITIAL_SUBJECTS,
   INITIAL_IT_STUDENTS,
   INITIAL_IT_TASKS,
@@ -160,7 +152,6 @@ export default function App() {
   const [annuallyTasks, setAnnuallyTasks] = useState(() => loadState('ousl_fin_annual_v2', INITIAL_ANNUALLY));
   const [financeData, setFinanceData] = useState(() => loadState('tms_financial_fact_v1', {}));
 
-
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 3000);
@@ -168,8 +159,6 @@ export default function App() {
 
   const {
     currentUser,
-    authLoading,
-    handleGoogleSignIn,
     handleGoogleSignOut,
     dbRef,
     syncModalOpen,
@@ -289,7 +278,6 @@ export default function App() {
   useEffect(() => localStorage.setItem('ousl_fin_ai_key', aiApiKey), [aiApiKey]);
   useEffect(() => localStorage.setItem('ousl_fin_astro_sync_v1', JSON.stringify(astroSyncData)), [astroSyncData]);
   useEffect(() => localStorage.setItem('tms_financial_fact_v1', JSON.stringify(financeData)), [financeData]);
-
 
   useEffect(() => {
     aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -746,6 +734,10 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
     );
   };
 
+  const handleAddSubject = (newSub) => {
+    setSubjects((prev) => [...prev, newSub]);
+  };
+
   const handleAddSubjectForm = (e) => {
     e.preventDefault();
     if (!newSubName.trim()) return;
@@ -798,12 +790,6 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
       })
     );
   };
-
-  const handleAddSubject = (newSub) => {
-    setSubjects((prev) => [...prev, newSub]);
-  };
-
-  
 
   const updateWorkStatus = (id, nextStatus) => {
     setWorkTasks((prev) => prev.map((w) => (w.id === id ? { ...w, status: nextStatus } : w)));
@@ -991,9 +977,9 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-14">
+    <div className="min-h-screen text-[#171923] font-sans pb-16">
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium">
+        <div className="fixed bottom-5 right-5 z-50 bg-[#171923] text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-sm font-medium">
           <Sparkles className="w-4 h-4 text-emerald-400" />
           {toastMessage}
         </div>
@@ -1001,7 +987,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
       {confirmResetOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-xl border border-slate-200">
             <h3 className="text-lg font-bold text-slate-900">Reset Weekly Checkboxes?</h3>
             <p className="text-sm text-slate-600 mt-2">
               This resets Daily Routine & Weekly To-Do checkmarks while keeping OUSL subjects and Finance work records safe.
@@ -1024,11 +1010,9 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         </div>
       )}
 
-      
-
       {configuringSubject && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
@@ -1098,7 +1082,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleAddSubjectForm}
-            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -1203,7 +1187,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         const m = calculatorSubject.marks || {};
         return (
           <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
               <div className="flex items-start justify-between border-b border-slate-100 pb-3">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
@@ -1459,10 +1443,9 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
         );
       })()}
 
-      
       {syncModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -1561,53 +1544,52 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
           </div>
         </div>
       )}
-      
-      <ProfileVaultModal
-            open={profileModalOpen}
-            onClose={() => setProfileModalOpen(false)}
-            profile={userProfile}
-            setProfile={setUserProfile}
-            tmsUsername={tmsUser?.username}
-            googleUser={currentUser}
-            showToast={showToast}
-            />
 
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between py-3.5 gap-3">
+      <ProfileVaultModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        profile={userProfile}
+        setProfile={setUserProfile}
+        tmsUsername={tmsUser?.username}
+        googleUser={currentUser}
+        showToast={showToast}
+      />
+
+      <header className="sticky top-3 z-30 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="ios-3d-pill rounded-3xl px-4 sm:px-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between py-3 gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-800 to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#6b5ce7] via-[#4f46e5] to-[#10b981] flex items-center justify-center text-white shadow-[0_10px_22px_-6px_rgba(107,92,231,0.65)] shrink-0">
                 <Target className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                  <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#171923]">
                     OUSL SE & Finance Work OS
                   </h1>
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#ede9fe] text-[#5b48d6]">
                     Year 2 - Sem {selectedSemester}
                   </span>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#646b82]">
                   BSc Software Engineering Academic Matrix - Finance Branch CRM & Follow-ups - Daily Routine
                 </p>
               </div>
             </div>
 
-           <div className="relative flex items-center gap-2 self-start md:self-auto">
-              {/* Compact Live Sync Badge */}
+            <div className="relative flex items-center gap-2 self-start md:self-auto">
               <button
                 type="button"
                 onClick={() => {
                   setRoomInputText(syncRoomId);
                   setSyncModalOpen(true);
                 }}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
+                className={`ios-press inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold border transition ${
                   syncStatus === 'synced'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    ? 'bg-[#dcfce7] text-[#047857] border-[#bbf7d0]'
                     : syncStatus === 'error'
-                    ? 'bg-rose-50 text-rose-700 border-rose-200'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    ? 'bg-[#ffe4e6] text-[#be123c] border-[#fecdd3]'
+                    : 'bg-[#ede9fe] text-[#5b48d6] border-[#ddd6fe]'
                 }`}
                 title="Cloud Sync Status"
               >
@@ -1615,11 +1597,10 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 <span>{syncStatus === 'synced' ? 'Live Synced' : 'Sync'}</span>
               </button>
 
-              {/* Profile Button */}
               <button
                 type="button"
                 onClick={() => setProfileModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition shadow-xs"
+                className="ios-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold bg-[#171923] text-white hover:bg-[#272a3a] transition shadow-[0_8px_18px_-6px_rgba(23,25,35,0.5)]"
               >
                 <UserCircle2 className="w-4 h-4 text-emerald-300" />
                 <span className="max-w-[140px] truncate">
@@ -1627,11 +1608,10 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 </span>
               </button>
 
-              {/* Three-Dot Menu Button */}
               <button
                 type="button"
                 onClick={() => setMoreMenuOpen((prev) => !prev)}
-                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition"
+                className="ios-press p-2 rounded-2xl bg-white/80 hover:bg-white text-[#171923] border border-white transition"
                 aria-label="More options"
                 title="More actions"
               >
@@ -1639,7 +1619,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               </button>
 
               {moreMenuOpen && (
-                <div className="absolute right-0 top-12 z-50 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 space-y-1 text-xs">
+                <div className="absolute right-0 top-12 z-50 w-64 bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-white p-2 space-y-1 text-xs">
                   <div className="px-3 py-2 border-b border-slate-100">
                     <p className="font-extrabold text-slate-800 truncate">
                       {userProfile?.fullName || 'Thevalingam Aravinth'}
@@ -1758,10 +1738,10 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
               )}
 
               <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-            </div> 
+            </div>
           </div>
 
-          <nav className="flex overflow-x-auto no-scrollbar gap-1 pt-1">
+          <nav className="flex overflow-x-auto no-scrollbar gap-1.5 pb-3 pt-1">
             {[
               { id: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
               { id: 'academic', label: 'OUSL Academic Matrix', icon: GraduationCap },
@@ -1778,10 +1758,10 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-all ${
+                  className={`ios-press flex items-center gap-2 px-4 py-2 rounded-2xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
                     active
-                      ? 'border-indigo-600 text-indigo-700 bg-indigo-50/50 rounded-t-lg'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/70 rounded-t-lg'
+                      ? 'bg-[#6b5ce7] text-white shadow-[0_10px_20px_-6px_rgba(107,92,231,0.65)]'
+                      : 'text-[#646b82] hover:text-[#171923] hover:bg-white/70'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -1795,233 +1775,24 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
         {activeTab === 'dashboard' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Semester {selectedSemester} Readiness
-                  </p>
-                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{stats.semPct}%</p>
-                  <p className="text-xs text-indigo-600 font-semibold mt-1">
-                    {stats.semDoneComponents}/{stats.semTotalComponents} tasks - {stats.finalExamsReady}/{stats.semSubjects.length} Finals Done
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
-                  <GraduationCap className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Work Follow-ups & Visits</p>
-                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{stats.workPending}</p>
-                  <p className="text-xs text-rose-600 font-semibold mt-1">
-                    {stats.urgentWork} Urgent - {stats.workCompleted} Completed
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-amber-50 text-amber-600">
-                  <Briefcase className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Daily Routine Score</p>
-                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{stats.dailyPct}%</p>
-                  <p className="text-xs text-emerald-600 font-semibold mt-1">
-                    {stats.dailyDone} / {stats.dailyTotal} weekly check-ins
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600">
-                  <Sun className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Weekly To-Do Planner</p>
-                  <p className="text-3xl font-extrabold text-slate-900 mt-1">
-                    {stats.weeklyDone}/{stats.weeklyTotal}
-                  </p>
-                  <p className="text-xs text-teal-600 font-semibold mt-1">Today: {currentDayName}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-teal-50 text-teal-600">
-                  <Flame className="w-6 h-6" />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <ProgressDonutChart
-                completed={stats.dailyDone}
-                total={stats.dailyTotal}
-                title="1. Daily Routine Consistency"
-                subtitle="Wakeup, Water, Pray, Exercise & Night Study"
-                primaryColor="#10b981"
-              />
-
-              <ProgressDonutChart
-                completed={stats.semDoneComponents}
-                total={stats.semTotalComponents}
-                title={`2. OUSL Semester ${selectedSemester} Progress`}
-                subtitle="Lectures, Labs, CATs, Mini Projects & Finals"
-                primaryColor="#4f46e5"
-              />
-
-              <WorkBreakdownDonut workTasks={workTasks} />
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                      <Briefcase className="w-4 h-4 text-amber-600" />
-                      Active Finance Work & Field Queue
-                    </h3>
-                    <p className="text-xs text-slate-500">Customer visits, recovery calls & branch updates</p>
-                  </div>
-                  <button onClick={() => setActiveTab('work')} className="text-xs font-bold text-indigo-600 hover:underline">
-                    Open CRM -&gt;
-                  </button>
-                </div>
-
-                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                  {workTasks
-                    .filter((w) => w.status !== 'Completed')
-                    .map((task) => (
-                      <div
-                        key={task.id}
-                        className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-white transition flex items-start justify-between gap-3"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${PRIORITY_STYLES[task.priority]}`}>
-                              {task.priority}
-                            </span>
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                WORK_CATEGORY_STYLES[task.category]?.badge
-                              }`}
-                            >
-                              {task.category}
-                            </span>
-                            <span className="text-[11px] text-slate-400 font-medium">{task.dueDate}</span>
-                          </div>
-                          <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">{task.title}</p>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            {task.clientOrRef} - {task.locationOrContact}
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => updateWorkStatus(task.id, 'Completed')}
-                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition flex items-center gap-1"
-                          title="Mark Completed"
-                        >
-                          <Check className="w-3.5 h-3.5" /> Done
-                        </button>
-                      </div>
-                    ))}
-                  {workTasks.filter((w) => w.status !== 'Completed').length === 0 && (
-                    <div className="text-center py-8 text-xs text-slate-400">
-                      All finance work tasks & customer follow-ups completed!
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                      <GraduationCap className="w-4 h-4 text-indigo-600" />
-                      Semester {selectedSemester} Subjects & Final Exams
-                    </h3>
-                    <p className="text-xs text-slate-500">Click to open full assessment matrix</p>
-                  </div>
-                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-                    {[1, 2].map((sem) => (
-                      <button
-                        key={sem}
-                        onClick={() => setSelectedSemester(sem)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
-                          selectedSemester === sem ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500'
-                        }`}
-                      >
-                        Sem {sem}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {stats.semSubjects.map((sub) => {
-                    const total = sub.enabledComponents.length;
-                    const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
-                    const finalStatus = sub.statuses.finalExam || 'Pending';
-                    const elig = calculateOuslEligibility(sub);
-
-                    return (
-                      <div
-                        key={sub.id}
-                        onClick={() => setActiveTab('academic')}
-                        className="p-3.5 rounded-xl border border-slate-200/80 hover:border-indigo-300 bg-slate-50/40 hover:bg-indigo-50/20 cursor-pointer transition space-y-2"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-[10px] font-extrabold text-indigo-600 uppercase mr-2">
-                              {sub.code}
-                            </span>
-                            <span className="text-xs sm:text-sm font-bold text-slate-800">{sub.name}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded border ${
-                                !elig.labGatePassed
-                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                  : elig.isOverallEligible
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                  : 'bg-amber-100 text-amber-800 border-amber-300'
-                              }`}
-                            >
-                              {!elig.labGatePassed
-                                ? `Lab < 40 (${elig.labScore})`
-                                : `X=${elig.totalX} (${elig.isOverallEligible ? 'Eligible' : 'Low'})`}
-                            </span>
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                finalStatus === 'Done'
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                  : 'bg-slate-100 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              Exam: {sub.examDate}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3">
-                          <span className={`text-[10px] font-bold w-28 shrink-0 ${elig.strengthText}`}>
-                            Strength: {elig.strengthPct}%
-                          </span>
-                          <div className="flex-1 h-2 bg-slate-200/70 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${elig.strengthColor} rounded-full transition-all duration-500`}
-                              style={{ width: `${elig.strengthPct}%` }}
-                            />
-                          </div>
-                          <span className="text-[11px] font-extrabold text-slate-600 w-14 text-right">
-                            {done}/{total}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
+          <IosDashboardOverview
+            subjects={subjects}
+            workTasks={workTasks}
+            itStudents={itStudents}
+            itTasks={itTasks}
+            weeklyTodo={weeklyTodo}
+            onNavigateTab={(tabId) => {
+              const map = {
+                'it-lab': 'itclass',
+                ousl: 'academic',
+                'finance-work': 'work',
+                todos: 'master',
+                'financial-fact': 'financial_fact',
+                astrology: 'astrology',
+              };
+              setActiveTab(map[tabId] || tabId);
+            }}
+          />
         )}
 
         {activeTab === 'academic' && (
@@ -2106,7 +1877,7 @@ Valid "type" values: "todo" (for study/personal tasks), "work" (for finance bran
 
       <button
         onClick={() => setAiDrawerOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-indigo-600/30 hover:scale-105 active:scale-95 transition-all"
+        className="ios-press fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-[#6b5ce7] via-violet-600 to-purple-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-indigo-600/30 hover:scale-105 transition-all"
         title="Open AIRA Personal AI Assistant"
       >
         <Bot className="w-5 h-5 text-amber-300" />
