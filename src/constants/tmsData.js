@@ -39,42 +39,42 @@ export const ALL_ACADEMIC_COMPONENTS = [
 export const STATUS_CYCLE = ['Pending', 'In Progress', 'Done'];
 
 export const STATUS_BADGE_STYLES = {
-  Done: 'bg-[#dff5ec] text-[#176b51] border-[#b7e7d3]',
-  Completed: 'bg-[#dff5ec] text-[#176b51] border-[#b7e7d3]',
-  'In Progress': 'bg-[#fff0d8] text-[#945a0a] border-[#f8d7a1]',
-  Pending: 'bg-[#f4f3fa] text-[#5e5c78] border-[#e2dff2] hover:bg-[#eae7f7]',
+  Done: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  Completed: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  'In Progress': 'bg-amber-100 text-amber-800 border-amber-300',
+  Pending: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200/70',
 };
 
 export const WORK_CATEGORIES = ['Work Meeting', 'Customer Visit', 'Call Follow-up', 'Branch/System Update'];
 
 export const WORK_CATEGORY_STYLES = {
-  'Work Meeting': { badge: 'bg-[#ece8ff] text-[#4c3bd4] border-[#d6cfff]', color: '#635bff' },
-  'Customer Visit': { badge: 'bg-[#dff5ec] text-[#176b51] border-[#b7e7d3]', color: '#2bb686' },
-  'Call Follow-up': { badge: 'bg-[#fff0d8] text-[#945a0a] border-[#f8d7a1]', color: '#f29f38' },
-  'Branch/System Update': { badge: 'bg-[#e3f1ff] text-[#225d9a] border-[#c4e1ff]', color: '#4c9aff' },
+  'Work Meeting': { badge: 'bg-indigo-100 text-indigo-700 border-indigo-200', color: '#4f46e5' },
+  'Customer Visit': { badge: 'bg-emerald-100 text-emerald-700 border-emerald-200', color: '#10b981' },
+  'Call Follow-up': { badge: 'bg-amber-100 text-amber-800 border-amber-200', color: '#f59e0b' },
+  'Branch/System Update': { badge: 'bg-sky-100 text-sky-700 border-sky-200', color: '#0284c7' },
 };
 
 export const WORK_STATUS_STYLES = {
-  Completed: 'bg-[#dff5ec] text-[#176b51] border-[#b7e7d3]',
-  'In Progress': 'bg-[#fff0d8] text-[#945a0a] border-[#f8d7a1]',
-  Pending: 'bg-[#ffe5ea] text-[#9e2a45] border-[#ffc4d0]',
-  Rescheduled: 'bg-[#f1eaff] text-[#5e38b8] border-[#dccaff]',
+  Completed: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  'In Progress': 'bg-amber-100 text-amber-800 border-amber-200',
+  Pending: 'bg-rose-100 text-rose-700 border-rose-200',
+  Rescheduled: 'bg-purple-100 text-purple-700 border-purple-200',
 };
 
 export const PRIORITY_STYLES = {
-  Urgent: 'bg-[#e04868] text-white',
-  High: 'bg-[#f29f38] text-white',
-  Normal: 'bg-[#eceaf6] text-[#4d4a66]',
+  Urgent: 'bg-rose-600 text-white',
+  High: 'bg-amber-500 text-white',
+  Normal: 'bg-slate-200 text-slate-700',
 };
 
 export const DAY_THEME = {
-  Sunday: { headerBg: 'bg-[#f4b35d]', border: 'border-[#f6dcb6]', lightBg: 'bg-[#fff9f0]', check: 'text-[#b87419]' },
-  Monday: { headerBg: 'bg-[#56b5a4]', border: 'border-[#c3e6df]', lightBg: 'bg-[#f2fbf9]', check: 'text-[#267a6b]' },
-  Tuesday: { headerBg: 'bg-[#7c6cf0]', border: 'border-[#d6d0fc]', lightBg: 'bg-[#f6f5ff]', check: 'text-[#4f40c7]' },
-  Wednesday: { headerBg: 'bg-[#e8c558]', border: 'border-[#f3e4b3]', lightBg: 'bg-[#fffdf4]', check: 'text-[#967714]' },
-  Thursday: { headerBg: 'bg-[#4fb386]', border: 'border-[#c2e7d6]', lightBg: 'bg-[#f2fbf6]', check: 'text-[#247a54]' },
-  Friday: { headerBg: 'bg-[#5ca4ea]', border: 'border-[#c7e0fa]', lightBg: 'bg-[#f3f9ff]', check: 'text-[#2769ab]' },
-  Saturday: { headerBg: 'bg-[#eb7a8d]', border: 'border-[#f7cdd4]', lightBg: 'bg-[#fff5f7]', check: 'text-[#ad3b50]' },
+  Sunday: { headerBg: 'bg-amber-500', border: 'border-amber-200', lightBg: 'bg-amber-50/60', check: 'text-amber-600' },
+  Monday: { headerBg: 'bg-teal-600', border: 'border-teal-200', lightBg: 'bg-teal-50/60', check: 'text-teal-600' },
+  Tuesday: { headerBg: 'bg-indigo-600', border: 'border-indigo-200', lightBg: 'bg-indigo-50/60', check: 'text-indigo-600' },
+  Wednesday: { headerBg: 'bg-yellow-500', border: 'border-yellow-200', lightBg: 'bg-yellow-50/60', check: 'text-yellow-600' },
+  Thursday: { headerBg: 'bg-emerald-600', border: 'border-emerald-200', lightBg: 'bg-emerald-50/60', check: 'text-emerald-600' },
+  Friday: { headerBg: 'bg-sky-600', border: 'border-sky-200', lightBg: 'bg-sky-50/60', check: 'text-sky-600' },
+  Saturday: { headerBg: 'bg-rose-500', border: 'border-rose-200', lightBg: 'bg-rose-50/60', check: 'text-rose-600' },
 };
 
 export const INITIAL_SUBJECTS = [
@@ -380,6 +380,7 @@ export const calculateStudentPerformance = (student, monthKey = null) => {
   };
 };
 
+
 export const calculateOuslEligibility = (sub) => {
   const m = sub.marks || {};
   const catTotal = (Number(m.cat1) || 0) + (Number(m.cat2) || 0);
@@ -406,16 +407,16 @@ export const calculateOuslEligibility = (sub) => {
   const strengthPct = Math.round(normalizedX * 0.65 + taskPct * 0.35);
 
   let strengthLabel = 'Weak - Needs Focus';
-  let strengthColor = 'bg-[#e04868]';
-  let strengthText = 'text-[#9e2a45]';
+  let strengthColor = 'bg-rose-500';
+  let strengthText = 'text-rose-700';
   if (strengthPct >= 70 && labGatePassed) {
     strengthLabel = 'Strong - Exam Ready';
-    strengthColor = 'bg-[#2bb686]';
-    strengthText = 'text-[#176b51]';
+    strengthColor = 'bg-emerald-500';
+    strengthText = 'text-emerald-700';
   } else if (strengthPct >= 45 && labGatePassed) {
     strengthLabel = 'Moderate - Push Further';
-    strengthColor = 'bg-[#f29f38]';
-    strengthText = 'text-[#945a0a]';
+    strengthColor = 'bg-amber-500';
+    strengthText = 'text-amber-700';
   }
 
   return {

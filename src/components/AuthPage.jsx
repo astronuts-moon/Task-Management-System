@@ -54,8 +54,8 @@ export default function AuthPage({
   firestoreDb = null,
   firebaseAuth = null,
 }) {
-  const [mode, setMode] = useState('login');
-  const [authStep, setAuthStep] = useState('credentials');
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [authStep, setAuthStep] = useState('credentials'); // 'credentials' | '2fa' | 'forgot-request' | 'forgot-verify' | 'forgot-reset'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -69,6 +69,7 @@ export default function AuthPage({
   const [otpauthUrl, setOtpauthUrl] = useState('');
   const [setupLoading, setSetupLoading] = useState(false);
 
+  // Forgot Password + Email OTP states
   const [otpEmail, setOtpEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState('');
@@ -610,13 +611,13 @@ export default function AuthPage({
   const RuleItem = ({ ok, label }) => (
     <div
       className={`flex items-center gap-1.5 text-xs font-semibold transition-colors ${
-        ok ? 'text-[#176b51]' : 'text-[#8a86a4]'
+        ok ? 'text-emerald-600' : 'text-slate-400'
       }`}
     >
       {ok ? (
-        <CheckCircle2 className="w-3.5 h-3.5 text-[#2bb686] shrink-0" />
+        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
       ) : (
-        <XCircle className="w-3.5 h-3.5 text-[#d5d0ea] shrink-0" />
+        <XCircle className="w-3.5 h-3.5 text-slate-300 shrink-0" />
       )}
       <span>{label}</span>
     </div>
@@ -627,16 +628,16 @@ export default function AuthPage({
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#f4f1ff] via-[#eef4ff] to-[#f2fbf7] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white/95 rounded-[28px] shadow-[0_24px_60px_-22px_rgba(99,91,255,0.28)] border border-[#e7e2f8] overflow-hidden">
-        <div className="bg-gradient-to-r from-[#6c5ce7] via-[#7f74f2] to-[#56b5a4] p-6 text-white">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50/40 to-emerald-50/40 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 overflow-hidden">
+        <div className="bg-gradient-to-r from-slate-900 via-indigo-900 to-emerald-800 p-6 text-white">
           <div className="flex items-center gap-2.5">
-            <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-white" />
+            <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5 text-emerald-300" />
             </div>
             <div>
               <h1 className="text-lg font-extrabold tracking-tight">OUSL SE & Finance Work OS</h1>
-              <p className="text-xs text-white/90">
+              <p className="text-xs text-indigo-200">
                 {authStep === '2fa'
                   ? 'Step 2: 2FA Authenticator & Biometric Passkey'
                   : authStep.startsWith('forgot-')
@@ -649,7 +650,7 @@ export default function AuthPage({
           </div>
 
           {authStep === 'credentials' && (
-            <div className="grid grid-cols-2 gap-1.5 mt-5 bg-white/20 p-1 rounded-2xl">
+            <div className="grid grid-cols-2 gap-1.5 mt-5 bg-white/10 p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => {
@@ -657,8 +658,8 @@ export default function AuthPage({
                   setErrorMsg('');
                   setSuccessMsg('');
                 }}
-                className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                  mode === 'login' ? 'bg-white text-[#4f40c7] shadow-sm' : 'text-white/90 hover:bg-white/10'
+                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  mode === 'login' ? 'bg-white text-indigo-900 shadow-sm' : 'text-indigo-100 hover:bg-white/10'
                 }`}
               >
                 <LogIn className="w-3.5 h-3.5" /> Login
@@ -670,8 +671,8 @@ export default function AuthPage({
                   setErrorMsg('');
                   setSuccessMsg('');
                 }}
-                className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                  mode === 'register' ? 'bg-white text-[#4f40c7] shadow-sm' : 'text-white/90 hover:bg-white/10'
+                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  mode === 'register' ? 'bg-white text-indigo-900 shadow-sm' : 'text-indigo-100 hover:bg-white/10'
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" /> Register
@@ -682,15 +683,15 @@ export default function AuthPage({
 
         <div className="p-6 space-y-4">
           {errorMsg && (
-            <div className="p-3 rounded-2xl bg-[#fff0f3] border border-[#ffc9d4] text-[#9e2a45] text-xs font-semibold flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#e04868]" />
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3 rounded-2xl bg-[#ebfaf4] border border-[#bcead7] text-[#176b51] text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#2bb686]" />
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
               <span>{successMsg}</span>
             </div>
           )}
@@ -698,23 +699,23 @@ export default function AuthPage({
           {authStep === 'credentials' && (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-[#2b2742] mb-1.5">Username</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Username</label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-[#8a86a4] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Enter unique username"
-                    className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-2xl border focus:outline-none focus:ring-2 ${
+                    className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border focus:outline-none focus:ring-2 ${
                       isUsernameTakenLocal
-                        ? 'border-[#e04868] focus:ring-[#e04868] bg-[#fff5f7]'
-                        : 'border-[#e4e0f4] bg-[#faf9fe] focus:ring-[#6c5ce7]'
+                        ? 'border-rose-400 focus:ring-rose-500 bg-rose-50/30'
+                        : 'border-slate-200 focus:ring-indigo-500'
                     }`}
                   />
                 </div>
                 {isUsernameTakenLocal && (
-                  <p className="text-[11px] font-bold text-[#c43452] mt-1">
+                  <p className="text-[11px] font-bold text-rose-600 mt-1">
                     Already registered username! Vera username choose pannunga.
                   </p>
                 )}
@@ -722,7 +723,7 @@ export default function AuthPage({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-[#2b2742]">Password</label>
+                  <label className="block text-xs font-bold text-slate-700">Password</label>
                   {mode === 'login' && (
                     <button
                       type="button"
@@ -731,25 +732,25 @@ export default function AuthPage({
                         setSuccessMsg('');
                         setAuthStep('forgot-request');
                       }}
-                      className="text-xs font-bold text-[#635bff] hover:underline"
+                      className="text-xs font-bold text-indigo-600 hover:underline"
                     >
                       Forgot Password?
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#8a86a4] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password"
-                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#6c5ce7]"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8a86a4] hover:text-[#2b2742]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -757,8 +758,8 @@ export default function AuthPage({
               </div>
 
               {mode === 'register' && (
-                <div className="p-3.5 rounded-2xl bg-[#f7f5fd] border border-[#e7e2f8] space-y-1.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6f6b8a] mb-1">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
                     Password Rules
                   </p>
                   <RuleItem ok={passwordChecks.aboveSix} label="Above 6 characters (minimum 7)" />
@@ -772,7 +773,7 @@ export default function AuthPage({
               <button
                 type="submit"
                 disabled={loading || (mode === 'register' && (!isPasswordValid || isUsernameTakenLocal))}
-                className="w-full py-3 rounded-2xl bg-[#635bff] hover:bg-[#5249f0] disabled:bg-[#d8d4ea] disabled:cursor-not-allowed text-white font-bold text-sm shadow-[0_10px_22px_-10px_rgba(99,91,255,0.65)] transition"
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md transition"
               >
                 {loading ? 'Please wait...' : mode === 'register' ? 'Continue to 2FA Setup' : 'Continue to 2FA'}
               </button>
@@ -782,7 +783,7 @@ export default function AuthPage({
                   type="button"
                   onClick={handlePasskeyUnlock}
                   disabled={loading}
-                  className="w-full py-2.5 rounded-2xl border border-[#72cbb0] bg-[#f2fbf7] text-[#176b51] hover:bg-[#e3f7ee] font-bold text-xs flex items-center justify-center gap-2 transition"
+                  className="w-full py-2.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center justify-center gap-2 transition"
                 >
                   <Fingerprint className="w-4 h-4" />
                   Sign in with Biometric Passkey
@@ -793,45 +794,45 @@ export default function AuthPage({
 
           {authStep === 'forgot-request' && (
             <form onSubmit={handleSendOtp} className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-[#4c4866] bg-[#f7f5fd] px-3 py-2 rounded-2xl border border-[#e7e2f8]">
-                <span className="font-bold text-[#1e1b33] flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-[#635bff]" /> Email OTP Recovery
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-indigo-600" /> Email OTP Recovery
                 </span>
                 <button
                   type="button"
                   onClick={() => resetForgotFlow('credentials')}
-                  className="inline-flex items-center gap-1 font-bold text-[#635bff] hover:underline"
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Back to Login
                 </button>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#2b2742] mb-1.5">Account Username</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Account Username</label>
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="Enter registered username"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#635bff]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#2b2742] mb-1.5">Registered Email Address</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Registered Email Address</label>
                 <input
                   type="email"
                   value={otpEmail}
                   onChange={(e) => setOtpEmail(e.target.value)}
                   placeholder="name@example.com"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#635bff]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-2xl bg-[#635bff] hover:bg-[#5249f0] disabled:bg-[#d8d4ea] text-white font-bold text-sm shadow-md transition"
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
               >
                 {loading ? 'Sending Email OTP...' : 'Send 6-Digit Email OTP'}
               </button>
@@ -840,21 +841,21 @@ export default function AuthPage({
 
           {authStep === 'forgot-verify' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-[#4c4866] bg-[#f7f5fd] px-3 py-2 rounded-2xl border border-[#e7e2f8]">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                 <span className="truncate">
-                  OTP sent to <strong className="text-[#1e1b33]">{otpEmail}</strong>
+                  OTP sent to <strong className="text-slate-900">{otpEmail}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setAuthStep('forgot-request')}
-                  className="inline-flex items-center gap-1 font-bold text-[#635bff] hover:underline shrink-0"
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Change
                 </button>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#2b2742] mb-1.5">Enter 6-Digit Email OTP</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Enter 6-Digit Email OTP</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -862,14 +863,14 @@ export default function AuthPage({
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="000000"
-                  className="w-full px-4 py-2.5 text-sm tracking-widest font-mono rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#635bff]"
+                  className="w-full px-4 py-2.5 text-sm tracking-widest font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-2xl bg-[#635bff] hover:bg-[#5249f0] disabled:bg-[#d8d4ea] text-white font-bold text-sm shadow-md transition"
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
               >
                 {loading ? 'Verifying...' : 'Verify OTP'}
               </button>
@@ -878,7 +879,7 @@ export default function AuthPage({
                 type="button"
                 disabled={loading || resendCooldown > 0}
                 onClick={() => handleSendOtp()}
-                className="w-full py-2.5 rounded-2xl border border-[#e4e0f4] hover:bg-[#f7f5fd] disabled:opacity-50 text-[#4c4866] font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                className="w-full py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend Email OTP'}
@@ -888,34 +889,34 @@ export default function AuthPage({
 
           {authStep === 'forgot-reset' && (
             <form onSubmit={handleResetPassword} className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-[#4c4866] bg-[#f7f5fd] px-3 py-2 rounded-2xl border border-[#e7e2f8]">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                 <span>
-                  Resetting for <strong className="text-[#1e1b33]">{username.trim()}</strong>
+                  Resetting for <strong className="text-slate-900">{username.trim()}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => resetForgotFlow('credentials')}
-                  className="inline-flex items-center gap-1 font-bold text-[#635bff] hover:underline"
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Cancel
                 </button>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#2b2742] mb-1.5">New Password</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">New Password</label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#8a86a4] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showNewPassword ? 'text' : 'password'}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Enter new strong password"
-                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#635bff]"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button
                     type="button"
                     onClick={() => setShowNewPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8a86a4] hover:text-[#2b2742]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                   >
                     {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -923,17 +924,17 @@ export default function AuthPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#2b2742] mb-1.5">Confirm New Password</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Confirm New Password</label>
                 <input
                   type={showNewPassword ? 'text' : 'password'}
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   placeholder="Re-enter new password"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#635bff]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-[#f7f5fd] border border-[#e7e2f8] space-y-1.5">
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
                 <RuleItem ok={newPasswordChecks.aboveSix} label="Above 6 characters (minimum 7)" />
                 <RuleItem ok={newPasswordChecks.hasUpper} label="At least 1 Capital letter (A - Z)" />
                 <RuleItem ok={newPasswordChecks.hasLower} label="At least 1 Small letter (a - z)" />
@@ -944,7 +945,7 @@ export default function AuthPage({
               <button
                 type="submit"
                 disabled={loading || !isNewPasswordValid || newPassword !== confirmNewPassword}
-                className="w-full py-3 rounded-2xl bg-[#2bb686] hover:bg-[#239c72] disabled:bg-[#d8d4ea] text-white font-bold text-sm shadow-md transition"
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
               >
                 {loading ? 'Updating Password...' : 'Save New Password'}
               </button>
@@ -953,9 +954,9 @@ export default function AuthPage({
 
           {authStep === '2fa' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-[#4c4866] bg-[#f7f5fd] px-3 py-2 rounded-2xl border border-[#e7e2f8]">
+              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                 <span>
-                  Account: <strong className="text-[#1e1b33]">{pendingSession?.username}</strong>
+                  Account: <strong className="text-slate-900">{pendingSession?.username}</strong>
                 </span>
                 <button
                   type="button"
@@ -964,18 +965,18 @@ export default function AuthPage({
                     setTotpCode('');
                     setErrorMsg('');
                   }}
-                  className="inline-flex items-center gap-1 font-bold text-[#635bff] hover:underline"
+                  className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Back
                 </button>
               </div>
 
               <form onSubmit={handleVerifyTotp} className="space-y-3">
-                <label className="block text-xs font-bold text-[#2b2742]">
+                <label className="block text-xs font-bold text-slate-700">
                   6-Digit Authenticator Code (TOTP)
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-[#8a86a4] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     inputMode="numeric"
@@ -983,14 +984,14 @@ export default function AuthPage({
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
                     placeholder="000000"
-                    className="w-full pl-10 pr-4 py-2.5 text-sm tracking-widest font-mono rounded-2xl border border-[#e4e0f4] bg-[#faf9fe] focus:outline-none focus:ring-2 focus:ring-[#635bff]"
+                    className="w-full pl-10 pr-4 py-2.5 text-sm tracking-widest font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 rounded-2xl bg-[#635bff] hover:bg-[#5249f0] disabled:bg-[#d8d4ea] text-white font-bold text-sm shadow-md transition"
+                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-md transition"
                 >
                   {loading ? 'Verifying...' : 'Verify 2FA Code'}
                 </button>
@@ -1001,9 +1002,9 @@ export default function AuthPage({
                   type="button"
                   onClick={handleSetupTotp}
                   disabled={setupLoading}
-                  className="py-2.5 px-3 rounded-2xl border border-[#e4e0f4] hover:bg-[#f7f5fd] text-[#4c4866] font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                  className="py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition"
                 >
-                  <QrCode className="w-4 h-4 text-[#635bff]" />
+                  <QrCode className="w-4 h-4 text-indigo-600" />
                   {setupLoading ? 'Generating...' : 'Setup QR / Secret'}
                 </button>
 
@@ -1011,7 +1012,7 @@ export default function AuthPage({
                   type="button"
                   onClick={hasSavedPasskey ? handlePasskeyUnlock : handleRegisterPasskey}
                   disabled={loading}
-                  className="py-2.5 px-3 rounded-2xl border border-[#72cbb0] bg-[#f2fbf7] text-[#176b51] hover:bg-[#e3f7ee] font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                  className="py-2.5 px-3 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center justify-center gap-1.5 transition"
                 >
                   <Fingerprint className="w-4 h-4" />
                   {hasSavedPasskey ? 'Unlock Passkey' : 'Enroll Passkey'}
@@ -1019,14 +1020,14 @@ export default function AuthPage({
               </div>
 
               {qrDataUrl && (
-                <div className="p-3.5 rounded-2xl bg-[#f7f5fd] border border-[#e7e2f8] text-center space-y-2">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
                   <img
                     src={qrDataUrl}
                     alt="Authenticator QR Code"
-                    className="w-36 h-36 mx-auto rounded-xl bg-white p-2 border border-[#e7e2f8]"
+                    className="w-36 h-36 mx-auto rounded-xl bg-white p-2 border border-slate-200"
                   />
                   {otpauthUrl && (
-                    <p className="text-[10px] font-mono text-[#6f6b8a] break-all">{otpauthUrl}</p>
+                    <p className="text-[10px] font-mono text-slate-500 break-all">{otpauthUrl}</p>
                   )}
                 </div>
               )}

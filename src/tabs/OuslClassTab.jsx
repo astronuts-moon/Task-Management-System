@@ -1,265 +1,251 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import {
-  GraduationCap,
-  CheckCircle2,
-  AlertTriangle,
   Plus,
   Calendar,
+  Calculator,
   SlidersHorizontal,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   ALL_ACADEMIC_COMPONENTS,
-  STATUS_CYCLE,
   STATUS_BADGE_STYLES,
   calculateOuslEligibility,
 } from '../constants/tmsData';
+import { ProgressDonutChart } from '../components/ProgressCharts';
 
 export default function OuslClassTab({
-  subjects = [],
-  onUpdateSubject,
-  onAddSubject,
+  selectedSemester,
+  setSelectedSemester,
+  cycleComponentStatus,
+  deleteSubject,
+  setShowAddSubjectModal,
+  setCalculatorSubjectId,
+  setConfiguringSubjectId,
+  stats,
 }) {
-  const [semesterFilter, setSemesterFilter] = useState('all');
-  const [selectedSubjectId, setSelectedSubjectId] = useState(subjects[0]?.id || '');
-  const [newCode, setNewCode] = useState('');
-  const [newName, setNewName] = useState('');
-  const [newSemester, setNewSemester] = useState(2);
-
-  const filteredSubjects = useMemo(() => {
-    if (semesterFilter === 'all') return subjects;
-    return subjects.filter((s) => Number(s.semester) === Number(semesterFilter));
-  }, [subjects, semesterFilter]);
-
-  const activeSubject =
-    filteredSubjects.find((s) => s.id === selectedSubjectId) ||
-    filteredSubjects[0] ||
-    null;
-
-  const cycleComponentStatus = (sub, key) => {
-    if (!onUpdateSubject) return;
-    const current = sub.statuses?.[key] || 'Pending';
-    const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(current) + 1) % STATUS_CYCLE.length];
-    onUpdateSubject(sub.id, {
-      ...sub,
-      statuses: { ...(sub.statuses || {}), [key]: next },
-    });
-  };
-
-  const updateMark = (sub, field, value) => {
-    if (!onUpdateSubject) return;
-    const num = Math.max(0, Math.min(100, Number(value) || 0));
-    onUpdateSubject(sub.id, {
-      ...sub,
-      marks: { ...(sub.marks || {}), [field]: num },
-    });
-  };
-
-  const handleCreateSubject = (e) => {
-    e.preventDefault();
-    if (!newCode.trim() || !newName.trim() || typeof onAddSubject !== 'function') return;
-    const created = {
-      id: `sem${newSemester}-${Date.now()}`,
-      semester: Number(newSemester),
-      code: newCode.trim().toUpperCase(),
-      name: newName.trim(),
-      examDate: '2027-01-15',
-      enabledComponents: ['lecture', 'lab1', 'cat1', 'assessment', 'onlineQuiz', 'finalExam'],
-      marks: { cat1: 0, cat2: 0, catCount: 1, oq1: 0, oq2: 0, oqCount: 1, mpMark: 0, lab1: 0, lab2: 0, lab3: 0, lab4: 0, labCount: 2 },
-      statuses: { lecture: 'Pending', lab1: 'Pending', cat1: 'Pending', assessment: 'Pending', onlineQuiz: 'Pending', finalExam: 'Pending' },
-    };
-    onAddSubject(created);
-    setSelectedSubjectId(created.id);
-    setNewCode('');
-    setNewName('');
-  };
-
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#ece8ff] text-[#4f40c7] flex items-center justify-center">
-            <GraduationCap className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-[#1e1b33]">OUSL BSE Eligibility Matrix</h2>
-            <p className="text-xs text-[#6f6b8a]">CA scores, 40% lab gate, and component completion</p>
-          </div>
+    <div className="space-y-6">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            OUSL BSc Software Engineering — Year 2 Assessment Matrix
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Click any status badge (<span className="font-semibold text-slate-700">Pending → In Progress → Done</span>) to update. Every subject includes a mandatory <span className="font-bold text-rose-600">Final Exam</span>.
+          </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-[#f5f3fc] p-1 rounded-2xl border border-[#e7e2f8]">
-          {[
-            { id: 'all', label: 'All Sems' },
-            { id: '1', label: 'Sem 1' },
-            { id: '2', label: 'Sem 2' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setSemesterFilter(opt.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                semesterFilter === opt.id
-                  ? 'bg-[#635bff] text-white shadow-xs'
-                  : 'text-[#5e5c78] hover:bg-white/70'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {filteredSubjects.map((sub) => {
-          const calc = calculateOuslEligibility(sub);
-          const isSelected = activeSubject?.id === sub.id;
-          return (
-            <button
-              key={sub.id}
-              type="button"
-              onClick={() => setSelectedSubjectId(sub.id)}
-              className={`text-left p-4 rounded-3xl border transition ${
-                isSelected
-                  ? 'bg-[#f6f4ff] border-[#635bff] shadow-[0_12px_28px_-14px_rgba(99,91,255,0.35)]'
-                  : 'bg-white border-[#ebe7f5] hover:border-[#cfc7f5]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#ece8ff] text-[#4f40c7]">
-                  {sub.code} • S{sub.semester}
-                </span>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    calc.isOverallEligible
-                      ? 'bg-[#dff5ec] text-[#176b51] border-[#b7e7d3]'
-                      : 'bg-[#ffe5ea] text-[#9e2a45] border-[#ffc4d0]'
-                  }`}
-                >
-                  {calc.isOverallEligible ? 'Eligible' : 'At Risk'}
-                </span>
-              </div>
-
-              <h3 className="text-sm font-extrabold text-[#1e1b33] mt-2.5 line-clamp-1">{sub.name}</h3>
-              <p className="text-[11px] text-[#6f6b8a] mt-1 flex items-center gap-1">
-                <Calendar className="w-3 h-3" /> Exam: {sub.examDate || 'TBD'}
-              </p>
-
-              <div className="mt-3 pt-3 border-t border-[#f1eff8] flex items-center justify-between text-xs">
-                <span className="text-[#6f6b8a]">CA Total</span>
-                <span className="font-extrabold text-[#1e1b33]">{calc.totalX}</span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-[#ece9f9] mt-2 overflow-hidden">
-                <div className={`h-full rounded-full ${calc.strengthColor}`} style={{ width: `${calc.strengthPct}%` }} />
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {activeSubject && (
-        <div className="rounded-3xl border border-[#e7e2f8] bg-[#faf9fe] p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-base font-extrabold text-[#1e1b33]">
-                {activeSubject.code} — {activeSubject.name}
-              </h3>
-              <p className="text-xs text-[#6f6b8a]">Click any component pill to cycle Pending → In Progress → Done</p>
-            </div>
-            {(() => {
-              const calc = calculateOuslEligibility(activeSubject);
-              return (
-                <div className="flex items-center gap-2 text-xs font-bold">
-                  <span className="px-3 py-1.5 rounded-xl bg-white border border-[#e7e2f8] text-[#1e1b33]">
-                    Lab: {calc.labScore}%
-                  </span>
-                  <span
-                    className={`px-3 py-1.5 rounded-xl inline-flex items-center gap-1 ${
-                      calc.labGatePassed ? 'bg-[#dff5ec] text-[#176b51]' : 'bg-[#fff0d8] text-[#945a0a]'
-                    }`}
-                  >
-                    {calc.labGatePassed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                    {calc.strengthLabel}
-                  </span>
-                </div>
-              );
-            })()}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {(activeSubject.enabledComponents || []).map((key) => {
-              const meta = ALL_ACADEMIC_COMPONENTS.find((c) => c.key === key);
-              const status = activeSubject.statuses?.[key] || 'Pending';
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => cycleComponentStatus(activeSubject, key)}
-                  className={`px-3 py-1.5 rounded-2xl text-xs font-bold border transition ${
-                    STATUS_BADGE_STYLES[status] || STATUS_BADGE_STYLES.Pending
-                  }`}
-                >
-                  {meta?.short || key}: {status}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#ece8f7]">
-            {[
-              { key: 'cat1', label: 'CAT 1 Mark' },
-              { key: 'cat2', label: 'CAT 2 Mark' },
-              { key: 'lab1', label: 'Lab 1 Mark' },
-              { key: 'mpMark', label: 'Mini Project' },
-            ].map((field) => (
-              <div key={field.key} className="bg-white p-3 rounded-2xl border border-[#e7e2f8]">
-                <label className="block text-[11px] font-bold text-[#6f6b8a] mb-1 flex items-center gap-1">
-                  <SlidersHorizontal className="w-3 h-3 text-[#635bff]" /> {field.label}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={activeSubject.marks?.[field.key] ?? 0}
-                  onChange={(e) => updateMark(activeSubject, field.key, e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-[#e4e0f4] bg-[#faf9fe] text-xs font-extrabold text-[#1e1b33]"
-                />
-              </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+            {[1, 2].map((sem) => (
+              <button
+                key={sem}
+                onClick={() => setSelectedSemester(sem)}
+                className={`px-4 py-2 rounded-lg text-xs font-extrabold transition ${
+                  selectedSemester === sem
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Semester {sem}
+              </button>
             ))}
           </div>
-        </div>
-      )}
 
-      {typeof onAddSubject === 'function' && (
-        <form onSubmit={handleCreateSubject} className="rounded-3xl border border-[#e7e2f8] bg-white p-4 flex flex-wrap gap-2.5 items-center">
-          <input
-            type="text"
-            value={newCode}
-            onChange={(e) => setNewCode(e.target.value)}
-            placeholder="Course code (e.g., EEI4368)"
-            className="px-3 py-2 rounded-xl border border-[#e4e0f4] bg-[#faf9fe] text-xs font-semibold"
-          />
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Subject name"
-            className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[#e4e0f4] bg-[#faf9fe] text-xs"
-          />
-          <select
-            value={newSemester}
-            onChange={(e) => setNewSemester(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#e4e0f4] bg-[#faf9fe] text-xs font-bold"
-          >
-            <option value={1}>Semester 1</option>
-            <option value={2}>Semester 2</option>
-          </select>
           <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-[#635bff] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#5249f0]"
+            onClick={() => setShowAddSubjectModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition"
           >
-            <Plus className="w-3.5 h-3.5" /> Add Course
+            <Plus className="w-4 h-4" /> Add Subject
           </button>
-        </form>
-      )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-9 space-y-5">
+          {stats.semSubjects.map((sub) => {
+            const total = sub.enabledComponents.length;
+            const done = sub.enabledComponents.filter((k) => sub.statuses[k] === 'Done').length;
+            const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+            const finalDone = sub.statuses.finalExam === 'Done';
+            const elig = calculateOuslEligibility(sub);
+
+            return (
+              <div
+                key={sub.id}
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden"
+              >
+                <div className="p-4 sm:p-5 bg-slate-50/80 border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-md text-xs font-extrabold bg-indigo-600 text-white">
+                        {sub.code}
+                      </span>
+                      <h3 className="text-base font-bold text-slate-900">{sub.name}</h3>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                          !elig.labGatePassed
+                            ? 'bg-rose-100 text-rose-800 border-rose-300'
+                            : elig.isOverallEligible
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-amber-100 text-amber-800 border-amber-300'
+                        }`}
+                      >
+                        {!elig.labGatePassed
+                          ? `Not Eligible (Lab ${elig.labScore} < 40)`
+                          : elig.isOverallEligible
+                          ? `Eligible • X = ${elig.totalX}`
+                          : `Pending Marks • X = ${elig.totalX}`}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-500">
+                      <span className="flex items-center gap-1 font-medium">
+                        <Calendar className="w-3.5 h-3.5 text-rose-500" />
+                        Final Exam Date: <strong className="text-slate-700">{sub.examDate}</strong>
+                      </span>
+                      <span>•</span>
+                      <span>
+                        Tasks: <strong className="text-indigo-700">{done} / {total}</strong> ({pct}%)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                    <button
+                      onClick={() => setCalculatorSubjectId(sub.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-2xs"
+                      title="Enter CAT, OQ, MP, and Lab marks to check Final Exam Eligibility"
+                    >
+                      <Calculator className="w-3.5 h-3.5" />
+                      Eligibility & Marks
+                    </button>
+                    <button
+                      onClick={() => setConfiguringSubjectId(sub.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition"
+                      title="Customize Labs, CATs, Mini Project for this subject"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                      Tasks
+                    </button>
+                    <button
+                      onClick={() => deleteSubject(sub.id)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                      title="Remove Subject"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-bold text-slate-600">Subject Strength:</span>
+                    <span className={`font-extrabold ${elig.strengthText}`}>
+                      {elig.strengthPct}% ({elig.strengthLabel})
+                    </span>
+                  </div>
+                  <div className="w-full sm:w-64 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full ${elig.strengthColor} rounded-full transition-all duration-500`}
+                      style={{ width: `${elig.strengthPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-4 sm:p-5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2.5">
+                    {sub.enabledComponents.map((compKey) => {
+                      const meta = ALL_ACADEMIC_COMPONENTS.find((c) => c.key === compKey);
+                      const status = sub.statuses[compKey] || 'Pending';
+                      const isFinal = compKey === 'finalExam';
+
+                      return (
+                        <button
+                          key={compKey}
+                          onClick={() => cycleComponentStatus(sub.id, compKey)}
+                          className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between gap-2 ${
+                            isFinal
+                              ? finalDone
+                                ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-500/20'
+                                : 'bg-rose-50/70 border-rose-300 ring-2 ring-rose-500/15 hover:border-rose-400'
+                              : status === 'Done'
+                              ? 'bg-emerald-50/50 border-emerald-200'
+                              : status === 'In Progress'
+                              ? 'bg-amber-50/50 border-amber-200'
+                              : 'bg-white border-slate-200 hover:border-indigo-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`text-xs font-extrabold ${
+                                isFinal ? 'text-rose-700' : 'text-slate-800'
+                              }`}
+                            >
+                              {meta?.label || compKey}
+                            </span>
+                            {isFinal && <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
+                          </div>
+
+                          <span
+                            className={`inline-flex items-center justify-center w-full py-1 px-2 rounded-lg text-[11px] font-bold border ${STATUS_BADGE_STYLES[status]}`}
+                          >
+                            {status}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="lg:col-span-3 space-y-6">
+          <ProgressDonutChart
+            completed={stats.semDoneComponents}
+            total={stats.semTotalComponents}
+            title={`Semester ${selectedSemester} Overall`}
+            subtitle="All Subjects & Labs Combined"
+            primaryColor="#4f46e5"
+            size={185}
+          />
+
+          <div className="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+              Final Exam Watchlist
+            </h3>
+            <div className="space-y-2.5">
+              {stats.semSubjects.map((s) => {
+                const isDone = s.statuses.finalExam === 'Done';
+                return (
+                  <div
+                    key={s.id}
+                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate">{s.code}</p>
+                      <p className="text-[11px] text-slate-500">{s.examDate}</p>
+                    </div>
+                    <button
+                      onClick={() => cycleComponentStatus(s.id, 'finalExam')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                        isDone
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-rose-100 text-rose-700 border-rose-200'
+                      }`}
+                    >
+                      {s.statuses.finalExam || 'Pending'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
