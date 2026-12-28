@@ -1,276 +1,170 @@
-import React, { useState } from 'react';
-import { Building2, Plus, Clock, Users, MapPin, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Briefcase, PhoneCall, MapPin, Plus, CheckCircle2 } from 'lucide-react';
 import {
   WORK_CATEGORIES,
   WORK_CATEGORY_STYLES,
   WORK_STATUS_STYLES,
   PRIORITY_STYLES,
 } from '../constants/tmsData';
-import { ProgressDonutChart, WorkBreakdownDonut } from '../components/ProgressCharts';
+
+const STATUS_OPTIONS = ['Pending', 'In Progress', 'Completed', 'Rescheduled'];
 
 export default function FinanceWorkTab({
-  workTasks,
-  setWorkTasks,
-  stats,
-  updateWorkStatus,
-  deleteWorkTask,
-  showToast,
+  workTasks = [],
+  onUpdateWorkTask,
+  onAddWorkTask,
 }) {
-  const [workFilter, setWorkFilter] = useState('All');
-  const [newWorkTitle, setNewWorkTitle] = useState('');
-  const [newWorkCategory, setNewWorkCategory] = useState('Call Follow-up');
-  const [newWorkClient, setNewWorkClient] = useState('');
-  const [newWorkLocation, setNewWorkLocation] = useState('');
-  const [newWorkPriority, setNewWorkPriority] = useState('High');
-  const [newWorkDue, setNewWorkDue] = useState('');
-  const [newWorkNotes, setNewWorkNotes] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState(WORK_CATEGORIES[0]);
+  const [clientOrRef, setClientOrRef] = useState('');
+  const [priority, setPriority] = useState('High');
 
-  const handleAddWorkTask = (e) => {
+  const visibleTasks = useMemo(() => {
+    if (categoryFilter === 'All') return workTasks;
+    return workTasks.filter((t) => t.category === categoryFilter);
+  }, [workTasks, categoryFilter]);
+
+  const handleAdd = (e) => {
     e.preventDefault();
-    if (!newWorkTitle.trim()) return;
-    const created = {
+    if (!title.trim() || typeof onAddWorkTask !== 'function') return;
+    onAddWorkTask({
       id: `wk-${Date.now()}`,
-      title: newWorkTitle.trim(),
-      category: newWorkCategory,
-      clientOrRef: newWorkClient.trim() || 'Branch / General',
-      locationOrContact: newWorkLocation.trim() || 'Muttur Branch',
-      priority: newWorkPriority,
-      dueDate: newWorkDue.trim() || 'Today',
+      title: title.trim(),
+      category,
+      clientOrRef: clientOrRef.trim() || 'Branch Follow-up',
+      locationOrContact: 'Muttur Branch',
+      priority,
+      dueDate: 'Today 5:00 PM',
       status: 'Pending',
-      notes: newWorkNotes.trim() || 'Follow-up scheduled.',
-    };
-    setWorkTasks((prev) => [created, ...prev]);
-    setNewWorkTitle('');
-    setNewWorkClient('');
-    setNewWorkLocation('');
-    setNewWorkDue('');
-    setNewWorkNotes('');
-    showToast('Work task / follow-up logged!');
+      notes: '',
+    });
+    setTitle('');
+    setClientOrRef('');
   };
 
-  const filteredWorkTasks =
-    workFilter === 'All' ? workTasks : workTasks.filter((w) => w.category === workFilter);
-
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <div className="lg:col-span-8 space-y-6">
-        <form
-          onSubmit={handleAddWorkTask}
-          className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4"
-        >
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-[#dff5ec] text-[#176b51] flex items-center justify-center">
+            <Briefcase className="w-5 h-5" />
+          </div>
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-indigo-600" />
-              Log Finance Work Activity / Customer Follow-up
-            </h2>
-            <p className="text-xs text-slate-500">
-              Track branch meetings, recovery field visits, customer calls, and system updates
-            </p>
+            <h2 className="text-base sm:text-lg font-extrabold text-[#1e1b33]">Finance Recovery & Branch CRM</h2>
+            <p className="text-xs text-[#6f6b8a]">Visits, promise-to-pay calls, meetings, and ERP updates</p>
           </div>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Task / Action Title *</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g., Gold Loan Arrears Follow-up Call"
-                value={newWorkTitle}
-                onChange={(e) => setNewWorkTitle(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-3">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Category</label>
-              <select
-                value={newWorkCategory}
-                onChange={(e) => setNewWorkCategory(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              >
-                {WORK_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-3">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Priority</label>
-              <select
-                value={newWorkPriority}
-                onChange={(e) => setNewWorkPriority(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              >
-                <option value="Urgent">Urgent</option>
-                <option value="High">High</option>
-                <option value="Normal">Normal</option>
-              </select>
-            </div>
-
-            <div className="sm:col-span-4">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Customer / Account Ref</label>
-              <input
-                type="text"
-                placeholder="e.g., Mr. Nimal (#GL-3012)"
-                value={newWorkClient}
-                onChange={(e) => setNewWorkClient(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-4">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Location / Phone</label>
-              <input
-                type="text"
-                placeholder="e.g., Kinniya - 077-1234567"
-                value={newWorkLocation}
-                onChange={(e) => setNewWorkLocation(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-4">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Schedule / Due Time</label>
-              <input
-                type="text"
-                placeholder="e.g., Today 3:30 PM"
-                value={newWorkDue}
-                onChange={(e) => setNewWorkDue(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-9">
-              <input
-                type="text"
-                placeholder="Notes / Call outcome / Promise-to-pay details..."
-                value={newWorkNotes}
-                onChange={(e) => setNewWorkNotes(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-3">
-              <button
-                type="submit"
-                className="w-full h-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition"
-              >
-                <Plus className="w-4 h-4" /> Add Work Task
-              </button>
-            </div>
-          </div>
-        </form>
-
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {['All', ...WORK_CATEGORIES].map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setWorkFilter(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                    workFilter === cat ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <span className="text-xs font-semibold text-slate-500">Showing {filteredWorkTasks.length} records</span>
-          </div>
-
-          <div className="divide-y divide-slate-100">
-            {filteredWorkTasks.map((task) => (
-              <div
-                key={task.id}
-                className={`p-4 transition ${
-                  task.status === 'Completed' ? 'bg-slate-50/70 opacity-75' : 'hover:bg-slate-50/60'
-                }`}
-              >
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${PRIORITY_STYLES[task.priority]}`}>
-                        {task.priority}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                          WORK_CATEGORY_STYLES[task.category]?.badge
-                        }`}
-                      >
-                        {task.category}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> {task.dueDate}
-                      </span>
-                    </div>
-
-                    <h4
-                      className={`text-sm font-bold ${
-                        task.status === 'Completed' ? 'line-through text-slate-500' : 'text-slate-900'
-                      }`}
-                    >
-                      {task.title}
-                    </h4>
-
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-                      <span className="flex items-center gap-1 font-medium">
-                        <Users className="w-3.5 h-3.5 text-slate-400" /> {task.clientOrRef}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400" /> {task.locationOrContact}
-                      </span>
-                    </div>
-
-                    {task.notes && (
-                      <p className="text-xs text-slate-500 bg-slate-100/80 px-3 py-1.5 rounded-lg inline-block">
-                        Note: {task.notes}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                    <select
-                      value={task.status}
-                      onChange={(e) => updateWorkStatus(task.id, e.target.value)}
-                      className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer focus:outline-none ${
-                        WORK_STATUS_STYLES[task.status]
-                      }`}
-                    >
-                      <option value="Pending">Pending</option>
-                      <option value="In Progress">In Progress</option>
-                      <option value="Completed">Completed</option>
-                      <option value="Rescheduled">Rescheduled</option>
-                    </select>
-
-                    <button
-                      onClick={() => deleteWorkTask(task.id)}
-                      className="p-1.5 text-slate-300 hover:text-rose-600 rounded-lg transition"
-                      title="Delete Record"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+        <div className="flex flex-wrap gap-1.5">
+          {['All', ...WORK_CATEGORIES].map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(cat)}
+              className={`px-3 py-1.5 rounded-2xl text-xs font-bold border transition ${
+                categoryFilter === cat
+                  ? 'bg-[#635bff] text-white border-[#635bff]'
+                  : 'bg-white text-[#5e5c78] border-[#e7e2f8] hover:bg-[#f7f5fd]'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="lg:col-span-4 space-y-6">
-        <ProgressDonutChart
-          completed={stats.workCompleted}
-          total={stats.workTotal}
-          title="Work Completion Rate"
-          subtitle="Completed vs Pending Field & Desk Tasks"
-          primaryColor="#f59e0b"
-          size={195}
+      <form onSubmit={handleAdd} className="rounded-3xl bg-[#faf9fe] border border-[#e7e2f8] p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+        <input
+          type="text"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Task or recovery follow-up..."
+          className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#e4e0f4] bg-white text-xs"
         />
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="px-3 py-2 rounded-xl border border-[#e4e0f4] bg-white text-xs font-semibold"
+        >
+          {WORK_CATEGORIES.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <input
+          type="text"
+          value={clientOrRef}
+          onChange={(e) => setClientOrRef(e.target.value)}
+          placeholder="Client / Loan #ID"
+          className="px-3 py-2 rounded-xl border border-[#e4e0f4] bg-white text-xs"
+        />
+        <div className="flex gap-2">
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value)}
+            className="px-2.5 py-2 rounded-xl border border-[#e4e0f4] bg-white text-xs font-semibold"
+          >
+            <option value="Urgent">Urgent</option>
+            <option value="High">High</option>
+            <option value="Normal">Normal</option>
+          </select>
+          <button
+            type="submit"
+            className="flex-1 px-3 py-2 rounded-xl bg-[#2bb686] hover:bg-[#239c72] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add
+          </button>
+        </div>
+      </form>
 
-        <WorkBreakdownDonut workTasks={workTasks} />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        {visibleTasks.map((task) => {
+          const catStyle = WORK_CATEGORY_STYLES[task.category] || WORK_CATEGORY_STYLES['Work Meeting'];
+          return (
+            <div key={task.id} className="rounded-3xl border border-[#ebe7f5] bg-white p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${catStyle.badge}`}>
+                    {task.category}
+                  </span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.Normal}`}>
+                    {task.priority}
+                  </span>
+                </div>
+                <select
+                  value={task.status}
+                  onChange={(e) => onUpdateWorkTask?.(task.id, { ...task, status: e.target.value })}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-xl border ${WORK_STATUS_STYLES[task.status] || WORK_STATUS_STYLES.Pending}`}
+                >
+                  {STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-extrabold text-[#1e1b33]">{task.title}</h3>
+                <p className="text-xs text-[#6f6b8a] mt-0.5 flex items-center gap-1.5">
+                  <PhoneCall className="w-3.5 h-3.5 text-[#635bff]" /> {task.clientOrRef}
+                </p>
+                {task.locationOrContact && (
+                  <p className="text-[11px] text-[#8a86a4] mt-0.5 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#2bb686]" /> {task.locationOrContact}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-[#6f6b8a] pt-2 border-t border-[#f3f1fa]">
+                <span>{task.dueDate}</span>
+                {task.status === 'Completed' && (
+                  <span className="inline-flex items-center gap-1 text-[#176b51] font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Closed
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
