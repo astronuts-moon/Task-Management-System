@@ -19,6 +19,9 @@ const DEFAULT_FIREBASE_CONFIG = {
   measurementId: "G-KJFK6N37ZW"
 };
 
+const DEFAULT_RTDB_BASE_URL =
+  "https://task-management-system-dd988-default-rtdb.firebaseio.com";
+
 export function useCloudSync({
   rtdbBaseUrl,
   isParentView,
@@ -99,6 +102,12 @@ export function useCloudSync({
   const activeUidRef = useRef(null);
   activeUidRef.current = currentUser?.uid || null;
 
+  const syncRoomIdRef = useRef(syncRoomId);
+  syncRoomIdRef.current = syncRoomId;
+
+  const rtdbBaseUrlRef = useRef(rtdbBaseUrl);
+  rtdbBaseUrlRef.current = rtdbBaseUrl;
+
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
 
@@ -127,6 +136,36 @@ export function useCloudSync({
     aiApiKey,
   };
 
+  const mirrorStateToRtdb = useCallback(async (snapState) => {
+    const base = (rtdbBaseUrlRef.current || DEFAULT_RTDB_BASE_URL).trim();
+    if (!base || base.includes('YOUR-PROJECT-ID')) return;
+    const cleanBase = base.replace(/\/+$/, '');
+    const roomId = (syncRoomIdRef.current || 'ousl-finance-personal-os').trim();
+    const roomUrl = `${cleanBase}/tms_rooms/${encodeURIComponent(roomId)}/state.json`;
+
+    await fetch(roomUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updatedAt: new Date().toISOString(),
+        subjects: snapState.subjects || [],
+        itStudents: snapState.itStudents || [],
+        itTasks: snapState.itTasks || [],
+        itComplaints: snapState.itComplaints || [],
+        workTasks: snapState.workTasks || [],
+        dailyHabits: snapState.dailyHabits || [],
+        weeklyTodo: snapState.weeklyTodo || {},
+        everydayHabits: snapState.everydayHabits || [],
+        monthlyTasks: snapState.monthlyTasks || [],
+        quarterlyTasks: snapState.quarterlyTasks || [],
+        semiAnnualTasks: snapState.semiAnnualTasks || [],
+        annuallyTasks: snapState.annuallyTasks || [],
+        astroSyncData: snapState.astroSyncData ?? null,
+        astrologyData: snapState.astroSyncData ?? null,
+      }),
+    });
+  }, []);
+
   const applyCloudPayload = useCallback(
     (data) => {
       if (!data || typeof data !== 'object') return;
@@ -152,6 +191,7 @@ export function useCloudSync({
         }
       }
       if (data.astrologyData) setAstroSyncData(data.astrologyData);
+      else if (data.astroSyncData) setAstroSyncData(data.astroSyncData);
       if (data.aiConfig && typeof data.aiConfig === 'object') {
         if (data.aiConfig.provider) setAiProvider(data.aiConfig.provider);
         if (data.aiConfig.apiKey) setAiApiKey(data.aiConfig.apiKey);
@@ -217,6 +257,9 @@ export function useCloudSync({
           },
           { merge: true }
         );
+
+        mirrorStateToRtdb(snapState).catch(() => {});
+
         setSyncStatus('synced');
         setSyncErrorMsg('');
         setLastSyncedAt(
@@ -233,7 +276,7 @@ export function useCloudSync({
         }
       }
     },
-    [getUserDocRef]
+    [getUserDocRef, mirrorStateToRtdb]
   );
 
   const handleGoogleSignIn = useCallback(async () => {
@@ -314,7 +357,9 @@ export function useCloudSync({
       const docRef = getUserDocRef(dbRef.current, activeUidRef.current);
       const snap = await getDoc(docRef);
       if (snap.exists()) {
-        applyCloudPayload(snap.data());
+        const data = snap.data();
+        applyCloudPayload(data);
+        mirrorStateToRtdb(data).catch(() => {});
         if (typeof showToastRef.current === 'function') {
           showToastRef.current('Pulled latest tasks from Cloud!');
         }
@@ -332,8 +377,9 @@ export function useCloudSync({
   };
 
   useEffect(() => {
-    if (!rtdbBaseUrl || rtdbBaseUrl.includes("YOUR-PROJECT-ID")) return;
-    const studentsUrl = `${rtdbBaseUrl}/it_students_public.json`;
+    const base = (rtdbBaseUrl || DEFAULT_RTDB_BASE_URL).trim();
+    if (!base || base.includes('YOUR-PROJECT-ID')) return;
+    const studentsUrl = `${base.replace(/\/+$/, '')}/it_students_public.json`;
 
     if (isParentView) {
       const fetchParentStudents = async () => {
@@ -345,7 +391,7 @@ export function useCloudSync({
             setItStudents(data);
           }
         } catch (err) {
-          console.error("Parent student fetch error:", err);
+          console.error('Parent student fetch error:', err);
         }
       };
       fetchParentStudents();
@@ -436,7 +482,9 @@ export function useCloudSync({
         (snap) => {
           if (snap.metadata?.hasPendingWrites) return;
           if (snap.exists()) {
-            applyCloudPayload(snap.data());
+            const data = snap.data();
+            applyCloudPayload(data);
+            mirrorStateToRtdb(data).catch(() => {});
           } else {
             hasPulledCloudRef.current = true;
             setSyncStatus('synced');
@@ -460,7 +508,7 @@ export function useCloudSync({
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
       if (typeof unsubscribeSnap === 'function') unsubscribeSnap();
     };
-  }, [currentUser?.uid, syncRoomId, getUserDocRef, applyCloudPayload, pushLocalStateToFirestore]);
+  }, [currentUser?.uid, syncRoomId, getUserDocRef, applyCloudPayload, pushLocalStateToFirestore, mirrorStateToRtdb]);
 
   useEffect(() => {
     const uid = currentUser?.uid;
