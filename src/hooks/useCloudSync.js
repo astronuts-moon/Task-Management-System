@@ -22,6 +22,20 @@ const DEFAULT_FIREBASE_CONFIG = {
 const DEFAULT_RTDB_BASE_URL =
   "https://task-management-system-dd988-default-rtdb.firebaseio.com";
 
+const DEFAULT_FINANCE_DATA = {
+  transactions: [],
+  goldLoans: [],
+  leasings: [],
+  loans: [],
+  seettus: [],
+  monthlyReports: {},
+};
+
+function toMs(isoStr) {
+  const t = Date.parse(isoStr || '');
+  return Number.isFinite(t) ? t : 0;
+}
+
 export function useCloudSync({
   rtdbBaseUrl,
   isParentView,
@@ -35,6 +49,8 @@ export function useCloudSync({
   setItComplaints,
   workTasks,
   setWorkTasks,
+  financeData,
+  setFinanceData,
   dailyHabits,
   setDailyHabits,
   weeklyTodo,
@@ -65,6 +81,7 @@ export function useCloudSync({
   const isRemoteUpdateRef = useRef(false);
   const hasPulledCloudRef = useRef(false);
   const pushTimerRef = useRef(null);
+  const lastUpdatedAtRef = useRef('');
 
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -123,6 +140,7 @@ export function useCloudSync({
     itTasks,
     itComplaints,
     workTasks,
+    financeData,
     dailyHabits,
     weeklyTodo,
     everydayHabits,
@@ -136,23 +154,29 @@ export function useCloudSync({
     aiApiKey,
   };
 
-  const mirrorStateToRtdb = useCallback(async (snapState) => {
+  const mirrorStateToRtdb = useCallback(async (snapState, updatedAtIso = '') => {
     const base = (rtdbBaseUrlRef.current || DEFAULT_RTDB_BASE_URL).trim();
     if (!base || base.includes('YOUR-PROJECT-ID')) return;
     const cleanBase = base.replace(/\/+$/, '');
     const roomId = (syncRoomIdRef.current || 'ousl-finance-personal-os').trim();
-    const roomUrl = `${cleanBase}/tms_rooms/${encodeURIComponent(roomId)}/state.json`;
+    const stateUrl = `${cleanBase}/state.json`;
+    const stamp = updatedAtIso || new Date().toISOString();
 
-    await fetch(roomUrl, {
+    await fetch(stateUrl, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        updatedAt: new Date().toISOString(),
+        roomId,
+        updatedAt: stamp,
         subjects: snapState.subjects || [],
         itStudents: snapState.itStudents || [],
         itTasks: snapState.itTasks || [],
         itComplaints: snapState.itComplaints || [],
         workTasks: snapState.workTasks || [],
+        financeData: {
+          ...DEFAULT_FINANCE_DATA,
+          ...(snapState.financeData || {}),
+        },
         dailyHabits: snapState.dailyHabits || [],
         weeklyTodo: snapState.weeklyTodo || {},
         everydayHabits: snapState.everydayHabits || [],
@@ -167,16 +191,29 @@ export function useCloudSync({
   }, []);
 
   const applyCloudPayload = useCallback(
-    (data) => {
+    (data, { force = false } = {}) => {
       if (!data || typeof data !== 'object') return;
+      const incomingMs = toMs(data.updatedAt);
+      const currentMs = toMs(lastUpdatedAtRef.current);
+      if (!force && incomingMs && currentMs && incomingMs < currentMs) {
+        return;
+      }
+
       isRemoteUpdateRef.current = true;
       hasPulledCloudRef.current = true;
+      if (data.updatedAt) lastUpdatedAtRef.current = data.updatedAt;
 
       if (Array.isArray(data.subjects)) setSubjects(data.subjects);
       if (Array.isArray(data.itStudents)) setItStudents(data.itStudents);
       if (Array.isArray(data.itTasks)) setItTasks(data.itTasks);
       if (Array.isArray(data.itComplaints)) setItComplaints(data.itComplaints);
       if (Array.isArray(data.workTasks)) setWorkTasks(data.workTasks);
+      if (data.financeData && typeof data.financeData === 'object' && typeof setFinanceData === 'function') {
+        setFinanceData({
+          ...DEFAULT_FINANCE_DATA,
+          ...data.financeData,
+        });
+      }
       if (Array.isArray(data.dailyHabits)) setDailyHabits(data.dailyHabits);
       if (data.weeklyTodo && typeof data.weeklyTodo === 'object') setWeeklyTodo(data.weeklyTodo);
       if (Array.isArray(data.everydayHabits)) setEverydayHabits(data.everydayHabits);
@@ -213,6 +250,7 @@ export function useCloudSync({
       setItTasks,
       setItComplaints,
       setWorkTasks,
+      setFinanceData,
       setDailyHabits,
       setWeeklyTodo,
       setEverydayHabits,
@@ -230,35 +268,43 @@ export function useCloudSync({
 
   const pushLocalStateToFirestore = useCallback(
     async (dbInstance = dbRef.current, uid = activeUidRef.current, silent = true) => {
-      if (!dbInstance || !uid) return;
       const snapState = latestStateRef.current;
+      const nowIso = new Date().toISOString();
+      lastUpdatedAtRef.current = nowIso;
+
       if (!silent) setSyncStatus('syncing');
       try {
-        const docRef = getUserDocRef(dbInstance, uid);
-        await setDoc(
-          docRef,
-          {
-            updatedAt: new Date().toISOString(),
-            subjects: snapState.subjects,
-            itStudents: snapState.itStudents,
-            itTasks: snapState.itTasks,
-            itComplaints: snapState.itComplaints,
-            workTasks: snapState.workTasks,
-            dailyHabits: snapState.dailyHabits,
-            weeklyTodo: snapState.weeklyTodo,
-            everydayHabits: snapState.everydayHabits,
-            monthlyTasks: snapState.monthlyTasks,
-            quarterlyTasks: snapState.quarterlyTasks,
-            semiAnnualTasks: snapState.semiAnnualTasks,
-            annuallyTasks: snapState.annuallyTasks,
-            pushSubscriptions: snapState.pushSubscriptions,
-            astrologyData: snapState.astroSyncData,
-            aiConfig: { provider: snapState.aiProvider, apiKey: snapState.aiApiKey },
-          },
-          { merge: true }
-        );
+        if (dbInstance && uid) {
+          const docRef = getUserDocRef(dbInstance, uid);
+          await setDoc(
+            docRef,
+            {
+              updatedAt: nowIso,
+              subjects: snapState.subjects,
+              itStudents: snapState.itStudents,
+              itTasks: snapState.itTasks,
+              itComplaints: snapState.itComplaints,
+              workTasks: snapState.workTasks,
+              financeData: {
+                ...DEFAULT_FINANCE_DATA,
+                ...(snapState.financeData || {}),
+              },
+              dailyHabits: snapState.dailyHabits,
+              weeklyTodo: snapState.weeklyTodo,
+              everydayHabits: snapState.everydayHabits,
+              monthlyTasks: snapState.monthlyTasks,
+              quarterlyTasks: snapState.quarterlyTasks,
+              semiAnnualTasks: snapState.semiAnnualTasks,
+              annuallyTasks: snapState.annuallyTasks,
+              pushSubscriptions: snapState.pushSubscriptions,
+              astrologyData: snapState.astroSyncData,
+              aiConfig: { provider: snapState.aiProvider, apiKey: snapState.aiApiKey },
+            },
+            { merge: true }
+          );
+        }
 
-        mirrorStateToRtdb(snapState).catch(() => {});
+        await mirrorStateToRtdb(snapState, nowIso);
 
         setSyncStatus('synced');
         setSyncErrorMsg('');
@@ -270,7 +316,7 @@ export function useCloudSync({
         }
       } catch (err) {
         setSyncStatus('error');
-        setSyncErrorMsg(err?.message || 'Failed to write to Firestore');
+        setSyncErrorMsg(err?.message || 'Failed to write to Cloud');
         if (!silent && typeof showToastRef.current === 'function') {
           showToastRef.current('Cloud push error: ' + (err?.message || 'Check rules'));
         }
@@ -351,15 +397,26 @@ export function useCloudSync({
   };
 
   const handleForcePullFromCloud = async () => {
-    if (!dbRef.current || !activeUidRef.current) return;
     setSyncStatus('syncing');
     try {
-      const docRef = getUserDocRef(dbRef.current, activeUidRef.current);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        applyCloudPayload(data);
-        mirrorStateToRtdb(data).catch(() => {});
+      const base = (rtdbBaseUrlRef.current || DEFAULT_RTDB_BASE_URL).trim().replace(/\/+$/, '');
+      const rtdbRes = await fetch(`${base}/state.json`);
+      const rtdbData = rtdbRes.ok ? await rtdbRes.json() : null;
+
+      let fsData = null;
+      if (dbRef.current && activeUidRef.current) {
+        const docRef = getUserDocRef(dbRef.current, activeUidRef.current);
+        const snap = await getDoc(docRef);
+        if (snap.exists()) fsData = snap.data();
+      }
+
+      const chosen =
+        toMs(rtdbData?.updatedAt) > toMs(fsData?.updatedAt)
+          ? rtdbData
+          : fsData || rtdbData;
+
+      if (chosen && typeof chosen === 'object') {
+        applyCloudPayload(chosen, { force: true });
         if (typeof showToastRef.current === 'function') {
           showToastRef.current('Pulled latest tasks from Cloud!');
         }
@@ -405,6 +462,32 @@ export function useCloudSync({
       body: JSON.stringify(itStudents),
     }).catch(() => {});
   }, [itStudents, isParentView, rtdbBaseUrl, setItStudents]);
+
+  // Poll RTDB /state.json so mobile additions/deletions reflect on web even when signed out
+  useEffect(() => {
+    const base = (rtdbBaseUrlRef.current || DEFAULT_RTDB_BASE_URL).trim().replace(/\/+$/, '');
+    if (!base || base.includes('YOUR-PROJECT-ID')) return;
+    let active = true;
+
+    const pullRtdb = async () => {
+      try {
+        const res = await fetch(`${base}/state.json?_t=${Date.now()}`);
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        if (!data || typeof data !== 'object') return;
+        if (toMs(data.updatedAt) > toMs(lastUpdatedAtRef.current)) {
+          applyCloudPayload(data);
+        }
+      } catch {}
+    };
+
+    pullRtdb();
+    const timer = setInterval(pullRtdb, 8000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [applyCloudPayload]);
 
   useEffect(() => {
     if (!savedFirebaseConfig) {
@@ -471,9 +554,7 @@ export function useCloudSync({
             });
           }
         }
-      } catch {
-        // Ignore legacy migration read errors; live listener below handles user doc
-      }
+      } catch {}
 
       if (cancelled) return;
 
@@ -484,7 +565,7 @@ export function useCloudSync({
           if (snap.exists()) {
             const data = snap.data();
             applyCloudPayload(data);
-            mirrorStateToRtdb(data).catch(() => {});
+            mirrorStateToRtdb(data, data.updatedAt).catch(() => {});
           } else {
             hasPulledCloudRef.current = true;
             setSyncStatus('synced');
@@ -551,6 +632,7 @@ export function useCloudSync({
     itTasks,
     itComplaints,
     workTasks,
+    financeData,
     dailyHabits,
     weeklyTodo,
     everydayHabits,
