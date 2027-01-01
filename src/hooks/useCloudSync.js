@@ -81,6 +81,7 @@ export function useCloudSync({
   const isRemoteUpdateRef = useRef(false);
   const hasPulledCloudRef = useRef(false);
   const pushTimerRef = useRef(null);
+  const remoteFlagTimerRef = useRef(null);
   const lastUpdatedAtRef = useRef('');
 
   const [currentUser, setCurrentUser] = useState(null);
@@ -159,35 +160,42 @@ export function useCloudSync({
     if (!base || base.includes('YOUR-PROJECT-ID')) return;
     const cleanBase = base.replace(/\/+$/, '');
     const roomId = (syncRoomIdRef.current || 'ousl-finance-personal-os').trim();
-    const stateUrl = `${cleanBase}/state.json`;
     const stamp = updatedAtIso || new Date().toISOString();
-
-    await fetch(stateUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomId,
-        updatedAt: stamp,
-        subjects: snapState.subjects || [],
-        itStudents: snapState.itStudents || [],
-        itTasks: snapState.itTasks || [],
-        itComplaints: snapState.itComplaints || [],
-        workTasks: snapState.workTasks || [],
-        financeData: {
-          ...DEFAULT_FINANCE_DATA,
-          ...(snapState.financeData || {}),
-        },
-        dailyHabits: snapState.dailyHabits || [],
-        weeklyTodo: snapState.weeklyTodo || {},
-        everydayHabits: snapState.everydayHabits || [],
-        monthlyTasks: snapState.monthlyTasks || [],
-        quarterlyTasks: snapState.quarterlyTasks || [],
-        semiAnnualTasks: snapState.semiAnnualTasks || [],
-        annuallyTasks: snapState.annuallyTasks || [],
-        astroSyncData: snapState.astroSyncData ?? null,
-        astrologyData: snapState.astroSyncData ?? null,
-      }),
+    const payload = JSON.stringify({
+      roomId,
+      updatedAt: stamp,
+      subjects: snapState.subjects || [],
+      itStudents: snapState.itStudents || [],
+      itTasks: snapState.itTasks || [],
+      itComplaints: snapState.itComplaints || [],
+      workTasks: snapState.workTasks || [],
+      financeData: {
+        ...DEFAULT_FINANCE_DATA,
+        ...(snapState.financeData || {}),
+      },
+      dailyHabits: snapState.dailyHabits || [],
+      weeklyTodo: snapState.weeklyTodo || {},
+      everydayHabits: snapState.everydayHabits || [],
+      monthlyTasks: snapState.monthlyTasks || [],
+      quarterlyTasks: snapState.quarterlyTasks || [],
+      semiAnnualTasks: snapState.semiAnnualTasks || [],
+      annuallyTasks: snapState.annuallyTasks || [],
+      astroSyncData: snapState.astroSyncData ?? null,
+      astrologyData: snapState.astroSyncData ?? null,
     });
+
+    await Promise.all([
+      fetch(`${cleanBase}/state.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      }),
+      fetch(`${cleanBase}/tms_rooms/${encodeURIComponent(roomId)}/state.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      }),
+    ]);
   }, []);
 
   const applyCloudPayload = useCallback(
@@ -240,7 +248,8 @@ export function useCloudSync({
         new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
 
-      setTimeout(() => {
+      if (remoteFlagTimerRef.current) clearTimeout(remoteFlagTimerRef.current);
+      remoteFlagTimerRef.current = setTimeout(() => {
         isRemoteUpdateRef.current = false;
       }, 300);
     },
@@ -265,6 +274,13 @@ export function useCloudSync({
       setAiApiKey,
     ]
   );
+
+  useEffect(() => {
+    return () => {
+      if (remoteFlagTimerRef.current) clearTimeout(remoteFlagTimerRef.current);
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    };
+  }, []);
 
   const pushLocalStateToFirestore = useCallback(
     async (dbInstance = dbRef.current, uid = activeUidRef.current, silent = true) => {
@@ -400,7 +416,9 @@ export function useCloudSync({
     setSyncStatus('syncing');
     try {
       const base = (rtdbBaseUrlRef.current || DEFAULT_RTDB_BASE_URL).trim().replace(/\/+$/, '');
-      const rtdbRes = await fetch(`${base}/state.json`);
+      const roomId = (syncRoomIdRef.current || 'ousl-finance-personal-os').trim();
+      const roomRes = await fetch(`${base}/tms_rooms/${encodeURIComponent(roomId)}/state.json`);
+      const rtdbRes = roomRes.ok ? roomRes : await fetch(`${base}/state.json`);
       const rtdbData = rtdbRes.ok ? await rtdbRes.json() : null;
 
       let fsData = null;
@@ -463,7 +481,6 @@ export function useCloudSync({
     }).catch(() => {});
   }, [itStudents, isParentView, rtdbBaseUrl, setItStudents]);
 
-  // Poll RTDB /state.json so mobile additions/deletions reflect on web even when signed out
   useEffect(() => {
     const base = (rtdbBaseUrlRef.current || DEFAULT_RTDB_BASE_URL).trim().replace(/\/+$/, '');
     if (!base || base.includes('YOUR-PROJECT-ID')) return;
@@ -471,9 +488,13 @@ export function useCloudSync({
 
     const pullRtdb = async () => {
       try {
-        const res = await fetch(`${base}/state.json?_t=${Date.now()}`);
-        if (!res.ok || !active) return;
-        const data = await res.json();
+        const roomId = (syncRoomIdRef.current || 'ousl-finance-personal-os').trim();
+        const res = await fetch(
+          `${base}/tms_rooms/${encodeURIComponent(roomId)}/state.json?_t=${Date.now()}`
+        );
+        const fallback = res.ok ? res : await fetch(`${base}/state.json?_t=${Date.now()}`);
+        if (!fallback.ok || !active) return;
+        const data = await fallback.json();
         if (!data || typeof data !== 'object') return;
         if (toMs(data.updatedAt) > toMs(lastUpdatedAtRef.current)) {
           applyCloudPayload(data);
